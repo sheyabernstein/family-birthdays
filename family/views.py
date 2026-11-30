@@ -282,6 +282,11 @@ class DashboardView(FamilyRequiredMixin, TemplateView):
                 family_ids.add(occurrence.union.person_a.family_id)
                 family_ids.add(occurrence.union.person_b.family_id)
         resolver = PreferenceResolver(account_ids=[request.user.id], family_ids=family_ids)
+        resolver.preload_sibling_lines(
+            occurrence.person
+            for occurrence in candidates
+            if occurrence.person is not None and occurrence.event_type.code == EventType.BuiltinCode.YAHRZEIT
+        )
 
         upcoming = []
         for occurrence in candidates:

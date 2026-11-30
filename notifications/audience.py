@@ -31,6 +31,7 @@ from family.relationships import (
     _ancestor_ids_for,
     _descendant_ids_for,
     childless_sibling_line_ids,
+    childless_sibling_line_ids_many,
     is_direct_family,
     is_immediate_family,
     memoize_by_person,
@@ -403,7 +404,7 @@ class PreferenceResolver:
         # how many subjects it ends up checked against.
         self._ancestor_ids = memoize_by_person(_ancestor_ids_for)
         self._descendant_ids = memoize_by_person(_descendant_ids_for)
-        self._sibling_line_ids = memoize_by_person(childless_sibling_line_ids)
+        self._sibling_line_cache: dict[int, set[int]] = {}
         self._spouses_by_person: dict[int, list[Person]] = {}
         self._person_by_id: dict[int, Person] = {}
 
@@ -465,6 +466,25 @@ class PreferenceResolver:
         return is_direct_family(viewer, union.person_a, **kwargs) or is_direct_family(
             viewer, union.person_b, **kwargs
         )
+
+    def _sibling_line_ids(self, person: Person) -> set[int]:
+        line = self._sibling_line_cache.get(person.id)
+        if line is None:
+            line = childless_sibling_line_ids_many([person])[person.id]
+            self._sibling_line_cache[person.id] = line
+        return line
+
+    def preload_sibling_lines(self, people: Iterable[Person]) -> None:
+        """Computes a childless person's sibling line for all of `people` at once.
+
+        Optional: _sibling_line_ids falls back to one lookup per person on
+        its own, which is right for a single subject (resolve_audience)
+        but turns into per-subject queries on a page resolving many
+        yahrzeit candidates (the Dashboard) - this batches them. See
+        family.relationships.childless_sibling_line_ids_many.
+        """
+        missing = {p.id: p for p in people if p.id not in self._sibling_line_cache}
+        self._sibling_line_cache.update(childless_sibling_line_ids_many(missing.values()))
 
     def _in_yahrzeit_sibling_line(
         self, account_id: int, *, event_type: EventType, person: Person | None, union: Union | None

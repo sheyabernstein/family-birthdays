@@ -106,7 +106,15 @@ for the project-wide orientation these build on.
   parent); a divorced one doesn't. `preference_status` takes an optional
   `sibling_line_ids_fn` (same pattern as `is_direct_family`'s
   `ancestor_ids_fn`) so `helpers.channel_rows` computes the line once per
-  subject across channels instead of once per channel.
+  subject across channels instead of once per channel. The single-subject
+  `childless_sibling_line_ids` just delegates to
+  `childless_sibling_line_ids_many`, a batched form (fixed handful of
+  queries regardless of subject count) that
+  `PreferenceResolver.preload_sibling_lines` uses so
+  `family.views.DashboardView` - one resolver over up to 100 candidates -
+  doesn't pay per-yahrzeit-subject queries
+  (`test_dashboard_query_count_does_not_scale_with_childless_yahrzeit_subjects`
+  guards it).
 
 ## Broadcasts
 

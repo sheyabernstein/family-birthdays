@@ -1,8 +1,11 @@
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 
 from family.models import Person, Union
 from family.relationships import (
     childless_sibling_line_ids,
+    childless_sibling_line_ids_many,
     is_ancestor,
     is_descendant,
     is_direct_family,
@@ -340,3 +343,57 @@ def test_childless_sibling_line_includes_a_widowed_siblings_spouse(family):
     Union.objects.create(person_a=sibling, person_b=widow, status=Union.Status.WIDOWED)
 
     assert childless_sibling_line_ids(subject) == {sibling.id, widow.id}
+
+
+def test_childless_sibling_line_ids_many_matches_the_single_subject_answer_for_every_shape(family):
+    grandparent = _person(family, "Grandparent")
+    childless = _person(family, "Childless", father=grandparent)
+    sibling = _person(family, "Sibling", father=grandparent)
+    nephew = _person(family, "Nephew", father=sibling)
+    nephew_spouse = _person(family, "NephewSpouse")
+    Union.objects.create(person_a=nephew, person_b=nephew_spouse, status=Union.Status.MARRIED)
+    widow = _person(family, "Widow")
+    Union.objects.create(person_a=sibling, person_b=widow, status=Union.Status.WIDOWED)
+    parent_with_child = _person(family, "ParentWithChild", father=grandparent)
+    _person(family, "Child", father=parent_with_child)
+    half_father = _person(family, "HalfFather")
+    half_mother = _person(family, "HalfMother")
+    half_subject = _person(family, "HalfSubject", father=half_father, mother=half_mother)
+    paternal_half = _person(family, "PaternalHalf", father=half_father)
+    _person(family, "PaternalHalfChild", mother=paternal_half)
+    alone = _person(family, "Alone")
+    subjects = [childless, parent_with_child, half_subject, alone, sibling]
+
+    many = childless_sibling_line_ids_many(subjects)
+
+    assert set(many) == {subject.id for subject in subjects}
+    for subject in subjects:
+        assert many[subject.id] == childless_sibling_line_ids(subject)
+    assert many[parent_with_child.id] == set()
+    assert many[alone.id] == set()
+
+
+def test_childless_sibling_line_ids_many_with_no_subjects_runs_no_queries(family, django_assert_num_queries):
+    with django_assert_num_queries(0):
+        assert childless_sibling_line_ids_many([]) == {}
+
+
+def test_childless_sibling_line_ids_many_query_count_does_not_scale_with_subject_count(family):
+    def _add(count, start):
+        subjects = []
+        for i in range(start, start + count):
+            father = _person(family, f"Father{i}")
+            sibling = _person(family, f"Sibling{i}", father=father)
+            _person(family, f"Nephew{i}", father=sibling)
+            subjects.append(_person(family, f"Subject{i}", father=father))
+        return subjects
+
+    few_subjects = _add(2, 0)
+    with CaptureQueriesContext(connection) as few:
+        childless_sibling_line_ids_many(few_subjects)
+
+    many_subjects = few_subjects + _add(10, 2)
+    with CaptureQueriesContext(connection) as many:
+        childless_sibling_line_ids_many(many_subjects)
+
+    assert len(many.captured_queries) == len(few.captured_queries)
