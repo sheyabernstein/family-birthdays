@@ -25,7 +25,7 @@ RUN apk add --no-cache build-base libffi-dev openssl-dev
 
 RUN pip install --no-cache-dir poetry
 
-RUN python -m venv /opt/venv
+RUN python -m venv --without-pip /opt/venv
 
 WORKDIR /app
 COPY pyproject.toml poetry.lock ./
