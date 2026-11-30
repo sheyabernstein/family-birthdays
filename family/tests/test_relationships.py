@@ -2,6 +2,7 @@ import pytest
 
 from family.models import Person, Union
 from family.relationships import (
+    childless_sibling_line_ids,
     is_ancestor,
     is_descendant,
     is_direct_family,
@@ -248,3 +249,94 @@ def test_memoize_by_person_computes_separately_per_person(family):
 
     assert cached(a) == {a.id}
     assert cached(b) == {b.id}
+
+
+# --- childless_sibling_line_ids: who a childless person's yahrzeit
+# falls back to when there's no recorded line down.
+
+
+def _person(family, name, **kwargs):
+    return Person.objects.create(family=family, first_name_en=name, last_name_en="Person", **kwargs)
+
+
+def test_childless_sibling_line_reaches_a_siblings_whole_tree(family):
+    # The uncle shape: no account/line of his own, but his sibling's
+    # child (and theirs, and their spouses) are the ones who remember him.
+    grandparent = _person(family, "Grandparent")
+    uncle = _person(family, "Uncle", father=grandparent)
+    sibling = _person(family, "Sibling", father=grandparent)
+    sibling_spouse = _person(family, "SiblingSpouse")
+    Union.objects.create(person_a=sibling, person_b=sibling_spouse, status=Union.Status.MARRIED)
+    nephew = _person(family, "Nephew", father=sibling)
+    nephew_spouse = _person(family, "NephewSpouse")
+    Union.objects.create(person_a=nephew, person_b=nephew_spouse, status=Union.Status.MARRIED)
+    grandnephew = _person(family, "Grandnephew", father=nephew)
+
+    assert childless_sibling_line_ids(uncle) == {
+        sibling.id,
+        sibling_spouse.id,
+        nephew.id,
+        nephew_spouse.id,
+        grandnephew.id,
+    }
+
+
+def test_childless_sibling_line_includes_a_half_sibling_through_either_parent(family):
+    father = _person(family, "Father")
+    mother = _person(family, "Mother")
+    subject = _person(family, "Subject", father=father, mother=mother)
+    paternal_half = _person(family, "PaternalHalf", father=father)
+    maternal_half = _person(family, "MaternalHalf", mother=mother)
+
+    assert childless_sibling_line_ids(subject) == {paternal_half.id, maternal_half.id}
+
+
+def test_childless_sibling_line_is_empty_when_the_subject_has_children(family):
+    grandparent = _person(family, "Grandparent")
+    subject = _person(family, "Subject", father=grandparent)
+    _person(family, "Sibling", father=grandparent)
+    _person(family, "Child", father=subject)
+
+    assert childless_sibling_line_ids(subject) == set()
+
+
+def test_childless_sibling_line_never_goes_up_or_sideways_past_siblings(family):
+    grandparent = _person(family, "Grandparent")
+    parent = _person(family, "Parent", father=grandparent)
+    parents_sibling = _person(family, "ParentsSibling", father=grandparent)
+    cousin = _person(family, "Cousin", father=parents_sibling)
+    subject = _person(family, "Subject", father=parent)
+    sibling = _person(family, "Sibling", father=parent)
+
+    line = childless_sibling_line_ids(subject)
+
+    assert line == {sibling.id}
+    assert not {parent.id, grandparent.id, parents_sibling.id, cousin.id} & line
+
+
+def test_childless_sibling_line_is_empty_with_no_recorded_siblings(family):
+    # The unlinked-person case: nothing recorded to walk from.
+    assert childless_sibling_line_ids(_person(family, "Alone")) == set()
+    only_child = _person(family, "OnlyChild", father=_person(family, "Father"))
+    assert childless_sibling_line_ids(only_child) == set()
+
+
+def test_childless_sibling_line_ignores_an_unmarried_status_spouse(family):
+    grandparent = _person(family, "Grandparent")
+    subject = _person(family, "Subject", father=grandparent)
+    sibling = _person(family, "Sibling", father=grandparent)
+    ex_spouse = _person(family, "ExSpouse")
+    Union.objects.create(person_a=sibling, person_b=ex_spouse, status=Union.Status.DIVORCED)
+
+    assert childless_sibling_line_ids(subject) == {sibling.id}
+
+
+def test_childless_sibling_line_includes_a_widowed_siblings_spouse(family):
+    # The sibling's widow is usually the nephews' own parent.
+    grandparent = _person(family, "Grandparent")
+    subject = _person(family, "Subject", father=grandparent)
+    sibling = _person(family, "Sibling", father=grandparent, is_living=False)
+    widow = _person(family, "Widow")
+    Union.objects.create(person_a=sibling, person_b=widow, status=Union.Status.WIDOWED)
+
+    assert childless_sibling_line_ids(subject) == {sibling.id, widow.id}

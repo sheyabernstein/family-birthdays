@@ -185,6 +185,56 @@ def is_direct_family(
     return any(_covers(spouse) for spouse in spouses_of_fn(viewer))
 
 
+def childless_sibling_line_ids(subject: Person) -> set[int]:
+    """Who remembers a childless person: their siblings, those siblings' descendants, and every spouse among them.
+
+    Empty whenever `subject` has any recorded child - a person with a
+    line of their own is already reached by is_direct_family's
+    ancestor/descendant checks, so this is only the fallback for someone
+    nobody descends from. It goes down and sideways only, never up: the
+    subject's own parents (and their other relatives) are not added.
+    Siblings include half-siblings, same as is_immediate_family. A spouse
+    is one marriage hop from anyone in the line, not an open-ended walk;
+    a widow/widower counts (usually the nephews' own parent), a divorced
+    ex-spouse doesn't.
+
+    Deliberately separate from is_direct_family - that one also gates
+    Person.visibility, which this must not widen.
+
+    Returns:
+        Person ids, not including `subject`. Callers resolving this for
+        many viewers against one subject should wrap it in
+        memoize_by_person so it's only computed once per subject.
+    """
+    if Person.objects.filter(models.Q(father_id=subject.id) | models.Q(mother_id=subject.id)).exists():
+        return set()
+
+    sibling_filter = models.Q(pk__in=[])
+    if subject.father_id is not None:
+        sibling_filter |= models.Q(father_id=subject.father_id)
+    if subject.mother_id is not None:
+        sibling_filter |= models.Q(mother_id=subject.mother_id)
+    siblings = set(Person.objects.filter(sibling_filter).exclude(pk=subject.id).values_list("pk", flat=True))
+    if not siblings:
+        return set()
+
+    def _children(frontier: set[int]) -> set[int]:
+        return set(
+            Person.objects.filter(
+                models.Q(father_id__in=frontier) | models.Q(mother_id__in=frontier)
+            ).values_list("pk", flat=True)
+        )
+
+    blood = siblings | bfs_relative_ids(siblings, _children)
+    spouse_ids: set[int] = set()
+    for person_a_id, person_b_id in Union.objects.filter(
+        models.Q(person_a_id__in=blood) | models.Q(person_b_id__in=blood),
+        status__in=[Union.Status.MARRIED, Union.Status.WIDOWED],
+    ).values_list("person_a_id", "person_b_id"):
+        spouse_ids |= {person_a_id, person_b_id}
+    return (blood | spouse_ids) - {subject.id}
+
+
 def person_visible_to(
     viewer: Person | None,
     subject: Person,

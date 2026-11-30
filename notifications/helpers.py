@@ -12,6 +12,7 @@ from django.utils.html import strip_tags
 
 from accounts.models import Account
 from family.models import Person, Union
+from family.relationships import childless_sibling_line_ids, memoize_by_person
 from notifications.audience import preference_status
 from notifications.enums import ChannelEnum
 from notifications.models import EventType
@@ -125,8 +126,16 @@ def channel_rows(
         and the reason for that state.
     """
     rows = []
+    sibling_line_ids_fn = memoize_by_person(childless_sibling_line_ids)
     for code, _destination in channels:
-        status = preference_status(account, event_type, person=person, union=union, channel=code)
+        status = preference_status(
+            account,
+            event_type,
+            person=person,
+            union=union,
+            channel=code,
+            sibling_line_ids_fn=sibling_line_ids_fn,
+        )
         rows.append(
             {
                 "code": code,

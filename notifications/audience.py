@@ -30,6 +30,7 @@ from family.models import Person, Union
 from family.relationships import (
     _ancestor_ids_for,
     _descendant_ids_for,
+    childless_sibling_line_ids,
     is_direct_family,
     is_immediate_family,
     memoize_by_person,
@@ -141,6 +142,25 @@ def _in_direct_family(account: Account, *, person: Person | None, union: Union |
     if person is not None:
         return is_direct_family(viewer, person)
     return is_direct_family(viewer, union.person_a) or is_direct_family(viewer, union.person_b)
+
+
+def _in_yahrzeit_sibling_line(
+    account: Account,
+    *,
+    event_type: EventType,
+    person: Person | None,
+    union: Union | None,
+    sibling_line_ids_fn: Callable[[Person], set[int]],
+) -> bool:
+    """Yahrzeit's fallback for a childless person - see family.relationships.childless_sibling_line_ids."""
+    if not _sibling_line_applies(event_type, person=person, union=union):
+        return False
+    viewer = viewer_person(account, person=person, union=union)
+    return viewer is not None and viewer.id in sibling_line_ids_fn(person)
+
+
+def _sibling_line_applies(event_type: EventType, *, person: Person | None, union: Union | None) -> bool:
+    return union is None and person is not None and event_type.code == EventType.BuiltinCode.YAHRZEIT
 
 
 def _can_edit(account: Account, *, person: Person | None, union: Union | None) -> bool:
@@ -263,7 +283,15 @@ def preference_status(
     person: Person | None = None,
     union: Union | None = None,
     channel: str,
+    sibling_line_ids_fn: Callable[[Person], set[int]] = childless_sibling_line_ids,
 ) -> PreferenceStatus:
+    """Whether (and why) `account` is subscribed to this event for this subject, on this channel.
+
+    `sibling_line_ids_fn` defaults to a live lookup; a caller resolving
+    several channels for the same subject (see
+    notifications.helpers.channel_rows) passes a memoize_by_person-wrapped
+    one so a childless person's sibling line is only computed once.
+    """
     specific_filter = models.Q(person=person) if person is not None else models.Q(union=union)
     specific = (
         NotificationPreference.objects.filter(account=account, event_type=event_type, channel=channel)
@@ -280,7 +308,14 @@ def preference_status(
         whole=whole,
         event_type=event_type,
         in_family_fn=lambda: _in_immediate_family(account, person=person, union=union),
-        in_direct_family_fn=lambda: _in_direct_family(account, person=person, union=union),
+        in_direct_family_fn=lambda: _in_direct_family(account, person=person, union=union)
+        or _in_yahrzeit_sibling_line(
+            account,
+            event_type=event_type,
+            person=person,
+            union=union,
+            sibling_line_ids_fn=sibling_line_ids_fn,
+        ),
         visible_fn=lambda: _visible_to(account, person=person, union=union),
     )
 
@@ -368,6 +403,7 @@ class PreferenceResolver:
         # how many subjects it ends up checked against.
         self._ancestor_ids = memoize_by_person(_ancestor_ids_for)
         self._descendant_ids = memoize_by_person(_descendant_ids_for)
+        self._sibling_line_ids = memoize_by_person(childless_sibling_line_ids)
         self._spouses_by_person: dict[int, list[Person]] = {}
         self._person_by_id: dict[int, Person] = {}
 
@@ -430,6 +466,14 @@ class PreferenceResolver:
             viewer, union.person_b, **kwargs
         )
 
+    def _in_yahrzeit_sibling_line(
+        self, account_id: int, *, event_type: EventType, person: Person | None, union: Union | None
+    ) -> bool:
+        if not _sibling_line_applies(event_type, person=person, union=union):
+            return False
+        viewer = self._viewer_by_account.get(account_id)
+        return viewer is not None and viewer.id in self._sibling_line_ids(person)
+
     def _person_visible(self, viewer: Person | None, subject: Person) -> bool:
         return person_visible_to(
             viewer,
@@ -467,7 +511,8 @@ class PreferenceResolver:
             whole=whole,
             event_type=event_type,
             in_family_fn=lambda: self._in_immediate_family(account.id, person=person, union=union),
-            in_direct_family_fn=lambda: self._in_direct_family(account.id, person=person, union=union),
+            in_direct_family_fn=lambda: self._in_direct_family(account.id, person=person, union=union)
+            or self._in_yahrzeit_sibling_line(account.id, event_type=event_type, person=person, union=union),
             visible_fn=lambda: self._visible_to(account.id, person=person, union=union),
         )
 

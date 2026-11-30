@@ -1,6 +1,9 @@
 import pytest
 
-from notifications.helpers import SMS_CHAR_BUDGET, html_to_plain_text, truncate_for_sms
+from family.models import Person
+from notifications import helpers
+from notifications.helpers import SMS_CHAR_BUDGET, channel_rows, html_to_plain_text, truncate_for_sms
+from notifications.tests.conftest import member
 
 
 def test_strips_a_style_blocks_contents_not_just_its_tags():
@@ -123,3 +126,35 @@ def test_truncate_for_sms_truncates_long_text_with_an_ellipsis():
 def test_truncate_for_sms_exact_budget_is_not_truncated():
     text = "x" * SMS_CHAR_BUDGET
     assert truncate_for_sms(text) == text
+
+
+@pytest.mark.django_db
+def test_channel_rows_computes_a_childless_persons_sibling_line_once_across_channels(
+    family, yahrzeit_event_type, monkeypatch
+):
+    grandparent = Person.objects.create(family=family, first_name_en="G", last_name_en="Person")
+    uncle = Person.objects.create(
+        family=family, first_name_en="Uncle", last_name_en="Person", father=grandparent, is_living=False
+    )
+    sibling = Person.objects.create(
+        family=family, first_name_en="Sibling", last_name_en="Person", father=grandparent
+    )
+    account = member(family)
+    Person.objects.create(
+        family=family, first_name_en="Nephew", last_name_en="Person", father=sibling, account=account
+    )
+    calls = []
+    real = helpers.childless_sibling_line_ids
+
+    def counting(subject):
+        calls.append(subject.id)
+        return real(subject)
+
+    monkeypatch.setattr(helpers, "childless_sibling_line_ids", counting)
+
+    rows = channel_rows(
+        account, yahrzeit_event_type, [("email", "a@example.com"), ("sms", "+15555550100")], person=uncle
+    )
+
+    assert [row["subscribed"] for row in rows] == [True, True]
+    assert calls == [uncle.id]

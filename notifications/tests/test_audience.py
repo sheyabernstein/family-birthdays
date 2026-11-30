@@ -536,3 +536,228 @@ def test_resolve_broadcast_audience_excludes_everyone_when_the_family_has_no_cha
     audience = resolve_broadcast_audience(event_type=event_type, family=family, people=[])
 
     assert audience == []
+
+
+# --- Yahrzeit for a childless person falls back to their siblings' tree.
+# See family.relationships.childless_sibling_line_ids.
+
+
+def _uncle_and_nephew(family, *, uncle_visibility=Person.Visibility.EVERYONE):
+    grandparent = Person.objects.create(family=family, first_name_en="G", last_name_en="Person")
+    uncle = Person.objects.create(
+        family=family,
+        first_name_en="Uncle",
+        last_name_en="Person",
+        father=grandparent,
+        is_living=False,
+        visibility=uncle_visibility,
+    )
+    sibling = Person.objects.create(
+        family=family, first_name_en="Sibling", last_name_en="Person", father=grandparent
+    )
+    nephew_account = _member(family, email="nephew@example.com")
+    nephew = Person.objects.create(
+        family=family,
+        first_name_en="Nephew",
+        last_name_en="Person",
+        father=sibling,
+        account=nephew_account,
+    )
+    return uncle, nephew, nephew_account
+
+
+def test_yahrzeit_for_a_childless_person_reaches_a_siblings_child_by_default(family, yahrzeit_event_type):
+    uncle, _nephew, nephew_account = _uncle_and_nephew(family)
+
+    status = preference_status(nephew_account, yahrzeit_event_type, person=uncle, channel="email")
+
+    assert status.subscribed is True
+    assert status.reason == "default"
+
+
+def test_yahrzeit_for_a_childless_person_reaches_an_explicit_direct_family_only_subscriber(
+    family, yahrzeit_event_type
+):
+    uncle, _nephew, nephew_account = _uncle_and_nephew(family)
+    _preference(nephew_account, yahrzeit_event_type, NotificationPreference.State.DIRECT_FAMILY_ONLY)
+
+    status = preference_status(nephew_account, yahrzeit_event_type, person=uncle, channel="email")
+
+    assert status.subscribed is True
+    assert status.reason == "type_direct_family_only"
+
+
+def test_yahrzeit_sibling_line_does_not_apply_when_the_person_has_children(family, yahrzeit_event_type):
+    uncle, _nephew, nephew_account = _uncle_and_nephew(family)
+    Person.objects.create(family=family, first_name_en="Child", last_name_en="Person", father=uncle)
+
+    status = preference_status(nephew_account, yahrzeit_event_type, person=uncle, channel="email")
+
+    assert status.subscribed is False
+
+
+def test_yahrzeit_sibling_line_does_not_reach_a_cousin(family, yahrzeit_event_type):
+    uncle, _nephew, _nephew_account = _uncle_and_nephew(family)
+    great_grandparent = Person.objects.create(family=family, first_name_en="GG", last_name_en="Person")
+    uncle.father.father = great_grandparent
+    uncle.father.save(update_fields=["father"])
+    parents_sibling = Person.objects.create(
+        family=family, first_name_en="ParentsSibling", last_name_en="Person", father=great_grandparent
+    )
+    cousin_account = _member(family, email="cousin@example.com")
+    Person.objects.create(
+        family=family,
+        first_name_en="Cousin",
+        last_name_en="Person",
+        father=parents_sibling,
+        account=cousin_account,
+    )
+
+    status = preference_status(cousin_account, yahrzeit_event_type, person=uncle, channel="email")
+
+    assert status.subscribed is False
+
+
+def test_sibling_line_widening_is_yahrzeit_only(family):
+    # Even an explicit direct_family_only row on another event type keeps
+    # its own, narrower definition of "direct family".
+    uncle, _nephew, nephew_account = _uncle_and_nephew(family)
+    custom = EventType.objects.create(
+        family=family,
+        code="custom_remembrance",
+        name="Remembrance",
+        default_state=NotificationPreference.State.DIRECT_FAMILY_ONLY,
+    )
+
+    status = preference_status(nephew_account, custom, person=uncle, channel="email")
+
+    assert status.subscribed is False
+
+
+def test_yahrzeit_sibling_line_does_not_widen_immediate_family_only(family, yahrzeit_event_type):
+    uncle, _nephew, nephew_account = _uncle_and_nephew(family)
+    _preference(nephew_account, yahrzeit_event_type, NotificationPreference.State.IMMEDIATE_FAMILY_ONLY)
+
+    status = preference_status(nephew_account, yahrzeit_event_type, person=uncle, channel="email")
+
+    assert status.subscribed is False
+
+
+def test_yahrzeit_sibling_line_still_respects_the_persons_visibility(family, yahrzeit_event_type):
+    uncle, _nephew, nephew_account = _uncle_and_nephew(
+        family, uncle_visibility=Person.Visibility.IMMEDIATE_FAMILY
+    )
+
+    status = preference_status(nephew_account, yahrzeit_event_type, person=uncle, channel="email")
+
+    assert status.subscribed is False
+    assert status.reason == "not_visible"
+
+
+def test_yahrzeit_sibling_line_can_still_be_muted_per_person(family, yahrzeit_event_type):
+    uncle, _nephew, nephew_account = _uncle_and_nephew(family)
+    _preference(nephew_account, yahrzeit_event_type, NotificationPreference.State.MUTED, person=uncle)
+
+    status = preference_status(nephew_account, yahrzeit_event_type, person=uncle, channel="email")
+
+    assert status.subscribed is False
+    assert status.reason == "specific_muted"
+
+
+def test_resolve_audience_for_a_childless_persons_yahrzeit_includes_a_siblings_child(
+    family, yahrzeit_event_type
+):
+    uncle, _nephew, nephew_account = _uncle_and_nephew(family)
+    stranger = _member(family, email="stranger@example.com")
+
+    audience = resolve_audience(event_type=yahrzeit_event_type, person=uncle)
+
+    accounts = {account.id for account, _channel, _destination in audience}
+    assert accounts == {nephew_account.id}
+    assert stranger.id not in accounts
+
+
+def test_resolve_audience_sibling_line_includes_a_nephews_spouse_and_a_widowed_siblings_spouse(
+    family, yahrzeit_event_type
+):
+    uncle, nephew, nephew_account = _uncle_and_nephew(family)
+    nephews_spouse_account = _member(family, email="nephews-spouse@example.com")
+    nephews_spouse = Person.objects.create(
+        family=family, first_name_en="NephewsSpouse", last_name_en="Person", account=nephews_spouse_account
+    )
+    Union.objects.create(person_a=nephew, person_b=nephews_spouse, status=Union.Status.MARRIED)
+    sibling = nephew.father
+    sibling.is_living = False
+    sibling.save(update_fields=["is_living"])
+    widow_account = _member(family, email="widow@example.com")
+    widow = Person.objects.create(
+        family=family, first_name_en="Widow", last_name_en="Person", account=widow_account
+    )
+    Union.objects.create(person_a=sibling, person_b=widow, status=Union.Status.WIDOWED)
+
+    audience = resolve_audience(event_type=yahrzeit_event_type, person=uncle)
+
+    assert {account.id for account, _channel, _destination in audience} == {
+        nephew_account.id,
+        nephews_spouse_account.id,
+        widow_account.id,
+    }
+
+
+def test_resolve_audience_computes_a_childless_persons_sibling_line_once_for_many_accounts(
+    family, yahrzeit_event_type, monkeypatch
+):
+    from notifications import audience as audience_module
+
+    uncle, nephew, _nephew_account = _uncle_and_nephew(family)
+    for index in range(3):
+        account = _member(family, email=f"cousin{index}@example.com")
+        Person.objects.create(
+            family=family,
+            first_name_en=f"Niece{index}",
+            last_name_en="Person",
+            father=nephew.father,
+            account=account,
+        )
+    calls = []
+    real = audience_module.childless_sibling_line_ids
+
+    def counting(subject):
+        calls.append(subject.id)
+        return real(subject)
+
+    monkeypatch.setattr(audience_module, "childless_sibling_line_ids", counting)
+
+    audience = resolve_audience(event_type=yahrzeit_event_type, person=uncle)
+
+    assert len({account.id for account, _channel, _destination in audience}) == 4
+    assert calls == [uncle.id]
+
+
+def test_sibling_line_does_not_apply_to_a_union_anchored_event(family):
+    # A union's own subject is never the "childless person" this fallback
+    # is for, even when one spouse is one - only a person-anchored Yahrzeit
+    # widens.
+    uncle, _nephew, nephew_account = _uncle_and_nephew(family)
+    spouse = Person.objects.create(family=family, first_name_en="Spouse", last_name_en="Person")
+    union = Union.objects.create(person_a=uncle, person_b=spouse, status=Union.Status.MARRIED)
+    anniversary = EventType.objects.get(family=None, code=EventType.BuiltinCode.ANNIVERSARY)
+    _preference(nephew_account, anniversary, NotificationPreference.State.DIRECT_FAMILY_ONLY)
+
+    status = preference_status(nephew_account, anniversary, union=union, channel="email")
+
+    assert status.subscribed is False
+
+
+def test_yahrzeit_sibling_line_is_still_gated_by_direct_family_visibility(family, yahrzeit_event_type):
+    # Visibility "direct family" means is_direct_family, which a nephew is
+    # not - the sibling line widens who's *notified*, never who may *see*
+    # the person, so a ceiling at this level still excludes them.
+    uncle, _nephew, nephew_account = _uncle_and_nephew(
+        family, uncle_visibility=Person.Visibility.DIRECT_FAMILY
+    )
+
+    status = preference_status(nephew_account, yahrzeit_event_type, person=uncle, channel="email")
+
+    assert status.subscribed is False
+    assert status.reason == "not_visible"

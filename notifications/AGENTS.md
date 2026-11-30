@@ -76,6 +76,38 @@ for the project-wide orientation these build on.
   recorded for lineage only, e.g. an in-law's own parent who isn't
   really part of this family.
 
+- **A childless person's Yahrzeit also reaches their siblings' tree.**
+  `direct_family_only` (Yahrzeit's default) only covers the viewer's own
+  ancestor/descendant line, so a person with no recorded children - an
+  uncle whose siblings never had accounts, say - could end up with an
+  empty audience even though their nephews/nieces would want to hear
+  about it (found for real: a childless person's upcoming yahrzeit
+  with zero recipients). `family.relationships.childless_sibling_line_ids`
+  is the fix: empty if the person has any recorded child, otherwise
+  their siblings (half-siblings included), those siblings' descendants
+  at any depth, and the married or widowed spouses of anyone in that set - down and
+  sideways only, never up. `notifications.audience` ORs it into the
+  direct-family check for the built-in Yahrzeit type only (not custom
+  types, not `immediate_family_only`), for both a default and an
+  explicit `direct_family_only` subscriber, and `PreferenceResolver`
+  memoizes it per subject. Deliberately **not** folded into
+  `is_direct_family`, which also gates `Person.visibility` - widening it
+  would widen who can *see* a person, not just who's notified, and
+  `Person.visibility` still applies as a ceiling over this too (an
+  in-law excluded by `immediate_family` visibility stays excluded). It
+  keys off *recorded* children, so a person whose kids simply haven't
+  been entered yet gets this wider audience as well - and conversely a
+  person whose only recorded child is an untracked stub or has no
+  account does *not* widen, so can still end up with an empty audience
+  (deliberate, not an oversight: "has a line" means a recorded one). A
+  person with no recorded parents or siblings at all still has nothing
+  to fall back to, which is a data gap, not something this can paper
+  over. A widowed sibling's spouse counts (usually the nephews' own
+  parent); a divorced one doesn't. `preference_status` takes an optional
+  `sibling_line_ids_fn` (same pattern as `is_direct_family`'s
+  `ancestor_ids_fn`) so `helpers.channel_rows` computes the line once per
+  subject across channels instead of once per channel.
+
 ## Broadcasts
 
 - **A Broadcast is a one-off, free-text update - the odd one out among
