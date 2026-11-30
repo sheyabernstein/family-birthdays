@@ -10,7 +10,7 @@ consumers share this one definition of "immediate family"/"direct
 family" rather than each re-deriving it independently.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 
 from django.db import models
 
@@ -203,36 +203,107 @@ def childless_sibling_line_ids(subject: Person) -> set[int]:
 
     Returns:
         Person ids, not including `subject`. Callers resolving this for
-        many viewers against one subject should wrap it in
-        memoize_by_person so it's only computed once per subject.
+        many subjects at once should use childless_sibling_line_ids_many
+        instead, which is the single implementation behind this too.
     """
-    if Person.objects.filter(models.Q(father_id=subject.id) | models.Q(mother_id=subject.id)).exists():
-        return set()
+    return childless_sibling_line_ids_many([subject])[subject.id]
 
-    sibling_filter = models.Q(pk__in=[])
-    if subject.father_id is not None:
-        sibling_filter |= models.Q(father_id=subject.father_id)
-    if subject.mother_id is not None:
-        sibling_filter |= models.Q(mother_id=subject.mother_id)
-    siblings = set(Person.objects.filter(sibling_filter).exclude(pk=subject.id).values_list("pk", flat=True))
-    if not siblings:
-        return set()
 
-    def _children(frontier: set[int]) -> set[int]:
-        return set(
-            Person.objects.filter(
-                models.Q(father_id__in=frontier) | models.Q(mother_id__in=frontier)
-            ).values_list("pk", flat=True)
-        )
+def childless_sibling_line_ids_many(subjects: Iterable[Person]) -> dict[int, set[int]]:
+    """childless_sibling_line_ids for several subjects in a fixed handful of queries.
 
-    blood = siblings | bfs_relative_ids(siblings, _children)
-    spouse_ids: set[int] = set()
+    Same rules as the single-subject form (which delegates here, so the
+    two can't drift apart), but the child check, sibling lookup,
+    descendant walk (one query per generation across *all* subjects
+    together) and spouse lookup are each shared rather than repeated per
+    subject - see notifications.audience.PreferenceResolver.
+    preload_sibling_lines, which exists so a page resolving many yahrzeit
+    candidates (the Dashboard) doesn't pay per-subject queries.
+
+    Returns:
+        A dict with one entry per subject, keyed by Person id.
+    """
+    by_id = {subject.id: subject for subject in subjects}
+    if not by_id:
+        return {}
+    result: dict[int, set[int]] = {subject_id: set() for subject_id in by_id}
+
+    with_children: set[int] = set()
+    for father_id, mother_id in Person.objects.filter(
+        models.Q(father_id__in=by_id) | models.Q(mother_id__in=by_id)
+    ).values_list("father_id", "mother_id"):
+        with_children.update(pid for pid in (father_id, mother_id) if pid in by_id)
+    childless = [subject for id_, subject in by_id.items() if id_ not in with_children]
+
+    father_ids = {s.father_id for s in childless if s.father_id is not None}
+    mother_ids = {s.mother_id for s in childless if s.mother_id is not None}
+    if not father_ids and not mother_ids:
+        return result
+    sibling_ids_by_father: dict[int, set[int]] = {}
+    sibling_ids_by_mother: dict[int, set[int]] = {}
+    for sibling_id, father_id, mother_id in Person.objects.filter(
+        models.Q(father_id__in=father_ids) | models.Q(mother_id__in=mother_ids)
+    ).values_list("pk", "father_id", "mother_id"):
+        if father_id in father_ids:
+            sibling_ids_by_father.setdefault(father_id, set()).add(sibling_id)
+        if mother_id in mother_ids:
+            sibling_ids_by_mother.setdefault(mother_id, set()).add(sibling_id)
+
+    siblings_of: dict[int, set[int]] = {}
+    for subject in childless:
+        siblings = set()
+        if subject.father_id is not None:
+            siblings |= sibling_ids_by_father.get(subject.father_id, set())
+        if subject.mother_id is not None:
+            siblings |= sibling_ids_by_mother.get(subject.mother_id, set())
+        siblings.discard(subject.id)
+        if siblings:
+            siblings_of[subject.id] = siblings
+    if not siblings_of:
+        return result
+
+    children_of: dict[int, set[int]] = {}
+    seen: set[int] = set().union(*siblings_of.values())
+    frontier = set(seen)
+    while frontier:
+        next_frontier: set[int] = set()
+        for child_id, father_id, mother_id in Person.objects.filter(
+            models.Q(father_id__in=frontier) | models.Q(mother_id__in=frontier)
+        ).values_list("pk", "father_id", "mother_id"):
+            for parent_id in (father_id, mother_id):
+                if parent_id in frontier:
+                    children_of.setdefault(parent_id, set()).add(child_id)
+            if child_id not in seen:
+                next_frontier.add(child_id)
+        seen |= next_frontier
+        frontier = next_frontier
+
+    blood_of: dict[int, set[int]] = {}
+    for subject_id, siblings in siblings_of.items():
+        blood = set(siblings)
+        stack = list(siblings)
+        while stack:
+            for child_id in children_of.get(stack.pop(), ()):
+                if child_id not in blood:
+                    blood.add(child_id)
+                    stack.append(child_id)
+        blood_of[subject_id] = blood
+
+    partners_of: dict[int, set[int]] = {}
+    all_blood = set().union(*blood_of.values())
     for person_a_id, person_b_id in Union.objects.filter(
-        models.Q(person_a_id__in=blood) | models.Q(person_b_id__in=blood),
+        models.Q(person_a_id__in=all_blood) | models.Q(person_b_id__in=all_blood),
         status__in=[Union.Status.MARRIED, Union.Status.WIDOWED],
     ).values_list("person_a_id", "person_b_id"):
-        spouse_ids |= {person_a_id, person_b_id}
-    return (blood | spouse_ids) - {subject.id}
+        partners_of.setdefault(person_a_id, set()).add(person_b_id)
+        partners_of.setdefault(person_b_id, set()).add(person_a_id)
+
+    for subject_id, blood in blood_of.items():
+        line = set(blood)
+        for person_id in blood:
+            line |= partners_of.get(person_id, set())
+        result[subject_id] = line - {subject_id}
+    return result
 
 
 def person_visible_to(

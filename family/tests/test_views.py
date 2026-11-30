@@ -2024,6 +2024,45 @@ def test_dashboard_query_count_does_not_scale_with_candidate_count(client, famil
     assert len(many.captured_queries) == len(few.captured_queries)
 
 
+def test_dashboard_query_count_does_not_scale_with_childless_yahrzeit_subjects(client, family):
+    # Yahrzeit's childless-person sibling-line fallback (see
+    # notifications.audience) used to cost its own handful of queries per
+    # distinct subject on this page. Same guard shape as above: identical
+    # query count for a few childless yahrzeit subjects and many more.
+    owner = _member(family, FamilyMembership.Role.OWNER)
+    Person.objects.create(family=family, account=owner, first_name_en="Viewer", last_name_en="Person")
+    _login_as(client, owner, family)
+
+    def _add_childless_yahrzeits(count, start):
+        for i in range(start, start + count):
+            father = Person.objects.create(family=family, first_name_en=f"Father{i}", last_name_en="Person")
+            Person.objects.create(
+                family=family, first_name_en=f"Sibling{i}", last_name_en="Person", father=father
+            )
+            subject = Person.objects.create(
+                family=family,
+                first_name_en=f"Subject{i}",
+                last_name_en="Person",
+                father=father,
+                is_living=False,
+            )
+            _occurrence(
+                subject,
+                EventType.BuiltinCode.YAHRZEIT,
+                occurrence_date=timezone.localdate() + dt.timedelta(days=i),
+            )
+
+    _add_childless_yahrzeits(2, start=0)
+    with CaptureQueriesContext(connection) as few:
+        client.get("/upcoming/")
+
+    _add_childless_yahrzeits(12, start=2)
+    with CaptureQueriesContext(connection) as many:
+        client.get("/upcoming/")
+
+    assert len(many.captured_queries) == len(few.captured_queries)
+
+
 def test_person_list_query_count_does_not_scale_with_restricted_visibility_candidates(client, family):
     # PersonVisibility (family.access) caches a viewer's own ancestor/
     # descendant chain, but not the live is_spouse() query

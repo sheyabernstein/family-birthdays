@@ -720,13 +720,14 @@ def test_resolve_audience_computes_a_childless_persons_sibling_line_once_for_man
             account=account,
         )
     calls = []
-    real = audience_module.childless_sibling_line_ids
+    real = audience_module.childless_sibling_line_ids_many
 
-    def counting(subject):
-        calls.append(subject.id)
-        return real(subject)
+    def counting(people):
+        people = list(people)
+        calls.extend(person.id for person in people)
+        return real(people)
 
-    monkeypatch.setattr(audience_module, "childless_sibling_line_ids", counting)
+    monkeypatch.setattr(audience_module, "childless_sibling_line_ids_many", counting)
 
     audience = resolve_audience(event_type=yahrzeit_event_type, person=uncle)
 
@@ -761,3 +762,41 @@ def test_yahrzeit_sibling_line_is_still_gated_by_direct_family_visibility(family
 
     assert status.subscribed is False
     assert status.reason == "not_visible"
+
+
+def test_preference_resolver_preload_sibling_lines_computes_every_subject_in_one_lookup(
+    family, yahrzeit_event_type, monkeypatch
+):
+    from notifications import audience as audience_module
+
+    uncle, nephew, nephew_account = _uncle_and_nephew(family)
+    other_subjects = []
+    for index in range(2):
+        other_uncle = Person.objects.create(
+            family=family,
+            first_name_en=f"OtherUncle{index}",
+            last_name_en="Person",
+            father=nephew.father.father,
+            is_living=False,
+        )
+        other_subjects.append(other_uncle)
+    subjects = [uncle, *other_subjects]
+    calls = []
+    real = audience_module.childless_sibling_line_ids_many
+
+    def counting(people):
+        people = list(people)
+        calls.append([person.id for person in people])
+        return real(people)
+
+    monkeypatch.setattr(audience_module, "childless_sibling_line_ids_many", counting)
+    resolver = PreferenceResolver(account_ids=[nephew_account.id], family_ids=[family.id])
+
+    resolver.preload_sibling_lines(subjects)
+    statuses = [
+        resolver.preference_status(nephew_account, yahrzeit_event_type, person=subject, channel="email")
+        for subject in subjects
+    ]
+
+    assert all(status.subscribed for status in statuses)
+    assert calls == [[subject.id for subject in subjects]]
