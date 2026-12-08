@@ -29,7 +29,7 @@ from family.access import (
     visible_people_for_tree,
     visible_people_queryset,
 )
-from family.branches import branch_color, compute_branches
+from family.branches import branch_color, compute_branches, compute_family_numbers
 from family.forms import PersonForm, UnionEditForm, UnionForm
 from family.hebrew import gregorian_to_hebrew, hebrew_to_gregorian
 from family.history import person_history
@@ -401,7 +401,9 @@ class PersonExportView(FamilyEditorRequiredMixin, View):
 
     Row fill color shows which family.branches branch each person
     descends from (blank when the family has no tree_root set, or for
-    anyone branches.compute_branches couldn't place).
+    anyone branches.compute_branches couldn't place). The last column,
+    "Family #", is branches.compute_family_numbers' dotted path - a
+    string cell, so Excel can't read "1.10" as a number.
     """
 
     def get(self, request: HttpRequest, *args, **kwargs) -> HttpResponse:
@@ -416,6 +418,7 @@ class PersonExportView(FamilyEditorRequiredMixin, View):
             .order_by(F("dob_gregorian").asc(nulls_last=True), *Person._meta.ordering)
         )
         branches = compute_branches(request.family)
+        family_numbers = compute_family_numbers(request.family)
 
         workbook = Workbook()
         sheet = workbook.active
@@ -430,6 +433,7 @@ class PersonExportView(FamilyEditorRequiredMixin, View):
                 "Age",
                 "Email",
                 "Phone",
+                "Family #",
             ]
         )
         for cell in sheet[1]:
@@ -446,6 +450,7 @@ class PersonExportView(FamilyEditorRequiredMixin, View):
                     None,
                     person.account.email if person.account else "",
                     person.account.phone if person.account else "",
+                    family_numbers.get(person.id, ""),
                 ]
             )
             # A formula, not person.age's own already-computed value - so
