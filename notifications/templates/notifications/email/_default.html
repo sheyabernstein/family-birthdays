@@ -9,17 +9,17 @@
     <p>
         {% if occurrence.person %}
             {% if is_late %}
-                <strong>{{ occurrence.person.display_name }}</strong>{{ occurrence.person|with_hebrew_first_name }}'s {{ occurrence.event_type.name }} was {{ occurrence.occurrence_date|weekday_naturalday:today }}.
+                <strong>{{ occurrence.person.display_name }}</strong>{{ occurrence.person|possessive_with_hebrew_first_name }} {{ occurrence.event_type.name }} was {{ occurrence.occurrence_date|weekday_naturalday:today }}.
             {% else %}
-                <strong>{{ occurrence.person.display_name }}</strong>{{ occurrence.person|with_hebrew_first_name }}'s {{ occurrence.event_type.name }} is {{ occurrence.occurrence_date|weekday_naturalday:today }}.
+                <strong>{{ occurrence.person.display_name }}</strong>{{ occurrence.person|possessive_with_hebrew_first_name }} {{ occurrence.event_type.name }} is {{ occurrence.occurrence_date|weekday_naturalday:today }}.
             {% endif %}
         {% elif is_late %}
-            <strong>{{ first_person.display_name }}</strong>{{ first_person|with_hebrew_first_name }} &amp;
-            <strong>{{ second_person.display_name }}</strong>{{ second_person|with_hebrew_first_name }}'s {{ occurrence.event_type.name }} was
+            <strong>{{ first_person.display_name }}</strong>{{ first_person|possessive_with_hebrew_first_name }} &amp;
+            <strong>{{ second_person.display_name }}</strong>{{ second_person|possessive_with_hebrew_first_name }} {{ occurrence.event_type.name }} was
             {{ occurrence.occurrence_date|weekday_naturalday:today }}.
         {% else %}
-            <strong>{{ first_person.display_name }}</strong>{{ first_person|with_hebrew_first_name }} &amp;
-            <strong>{{ second_person.display_name }}</strong>{{ second_person|with_hebrew_first_name }}'s {{ occurrence.event_type.name }} is
+            <strong>{{ first_person.display_name }}</strong>{{ first_person|possessive_with_hebrew_first_name }} &amp;
+            <strong>{{ second_person.display_name }}</strong>{{ second_person|possessive_with_hebrew_first_name }} {{ occurrence.event_type.name }} is
             {{ occurrence.occurrence_date|weekday_naturalday:today }}.
         {% endif %}
     </p>

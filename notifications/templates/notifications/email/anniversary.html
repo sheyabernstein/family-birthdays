@@ -8,14 +8,14 @@
 {% block body %}
     {% if is_late %}
         <p>
-            <strong>{{ first_person.display_name }}</strong>{{ first_person|with_hebrew_first_name }} &amp;
-            <strong>{{ second_person.display_name }}</strong>{{ second_person|with_hebrew_first_name }}'s anniversary was
+            <strong>{{ first_person.display_name }}</strong>{{ first_person|possessive_with_hebrew_first_name }} &amp;
+            <strong>{{ second_person.display_name }}</strong>{{ second_person|possessive_with_hebrew_first_name }} anniversary was
             {{ occurrence.occurrence_date|weekday_naturalday:today }}.
         </p>
     {% else %}
         <p>
-            <strong>{{ first_person.display_name }}</strong>{{ first_person|with_hebrew_first_name }} &amp;
-            <strong>{{ second_person.display_name }}</strong>{{ second_person|with_hebrew_first_name }}'s anniversary is {{ occurrence.occurrence_date|weekday_naturalday:today }}!
+            <strong>{{ first_person.display_name }}</strong>{{ first_person|possessive_with_hebrew_first_name }} &amp;
+            <strong>{{ second_person.display_name }}</strong>{{ second_person|possessive_with_hebrew_first_name }} anniversary is {{ occurrence.occurrence_date|weekday_naturalday:today }}!
         </p>
     {% endif %}
     {% include "notifications/email/_parents.html" with person=first_person %}

@@ -531,7 +531,9 @@ for the project-wide orientation these build on.
   - **The subject's own Hebrew first name, and a short "Parent &
     Parent's FirstName" label, both show on every occurrence email/SMS
     except Broadcast** (`Person.parents_label`, `family.templatetags.
-    family_extras.with_hebrew_first_name`, included via
+    family_extras.with_hebrew_first_name` /
+    `possessive_with_hebrew_first_name` - the latter puts the `'s` before
+    the parenthetical, for "A's (אא) & B's (בב) anniversary" - included via
     `notifications/templates/notifications/{email/_parents.html,
     sms/_parents.txt}` for both people on a Union-anchored event). This
     was actually only ever implemented for email at first - the SMS

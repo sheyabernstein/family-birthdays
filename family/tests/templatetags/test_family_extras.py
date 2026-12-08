@@ -10,6 +10,7 @@ from family.templatetags.family_extras import (
     display_name_with_marker,
     hebrew_str,
     icon,
+    possessive_with_hebrew_first_name,
     weekday_naturalday,
     with_hebrew_first_name,
 )
@@ -66,6 +67,27 @@ def test_with_hebrew_first_name_is_suppressed_for_a_hebrew_nickname(family):
     # docstring for why this can't be a field-presence check).
     person = Person.objects.create(family=family, nickname="בלומי", first_name_he="בלומא")
     assert with_hebrew_first_name(person) == ""
+
+
+def test_possessive_with_hebrew_first_name_puts_the_possessive_before_the_parenthetical(family):
+    person = Person.objects.create(
+        family=family, first_name_en="Blimi", last_name_en="Rokach", first_name_he="בלומא"
+    )
+    assert possessive_with_hebrew_first_name(person) == "'s (בלומא)"
+
+
+def test_possessive_with_hebrew_first_name_is_just_the_possessive_without_a_hebrew_name(family):
+    person = Person.objects.create(family=family, first_name_en="Blimi", last_name_en="Rokach")
+    assert possessive_with_hebrew_first_name(person) == "'s"
+
+
+def test_possessive_with_hebrew_first_name_drops_the_parenthetical_when_display_name_is_hebrew(family):
+    person = Person.objects.create(family=family, last_name_en="Rokach", first_name_he="בלומא")
+    assert possessive_with_hebrew_first_name(person) == "'s"
+
+
+def test_possessive_with_hebrew_first_name_handles_none():
+    assert possessive_with_hebrew_first_name(None) == ""
 
 
 def test_display_name_with_marker_wraps_an_english_name_with_an_isolated_marker(family):

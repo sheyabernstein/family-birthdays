@@ -345,8 +345,8 @@ def test_send_due_notifications_orders_a_cross_family_wedding_by_each_recipients
     message_b = Message.objects.get(account=account_b)
     assert message_a.subject.startswith("Sprintse Bernstein & Yidi Herzog")
     assert message_b.subject.startswith("Yidi Herzog & Sprintse Bernstein")
-    assert "Sprintse Bernstein</strong> &amp;" in message_a.html_body
-    assert "Yidi Herzog</strong> &amp;" in message_b.html_body
+    assert "Sprintse Bernstein</strong>'s &amp;" in message_a.html_body
+    assert "Yidi Herzog</strong>'s &amp;" in message_b.html_body
 
 
 def test_send_due_notifications_resolves_viewer_side_once_per_occurrence_not_per_recipient(
