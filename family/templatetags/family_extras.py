@@ -135,6 +135,25 @@ def with_hebrew_first_name(person: Person | None) -> SafeString:
 
 
 @register.filter
+def possessive_with_hebrew_first_name(person: Person | None) -> SafeString:
+    """Possessive "'s" plus a trailing " (HebrewFirstName)", right after the English name.
+
+    The possessive counterpart of with_hebrew_first_name, for lines
+    like `<strong>{{ person.display_name }}</strong>{{
+    person|possessive_with_hebrew_first_name }} birthday` - the "'s"
+    attaches to the name itself ("Avrumi's (אברהם) birthday") rather
+    than trailing the Hebrew parenthetical. Used for both people on a
+    Union-anchored event ("A's (אא) & B's (בב) anniversary").
+
+    The parenthetical follows with_hebrew_first_name's own suppression
+    rules; the "'s" is always emitted for a real person.
+    """
+    if person is None:
+        return SafeString("")
+    return format_html("'s{}", with_hebrew_first_name(person))
+
+
+@register.filter
 def display_name_with_marker(person: Person | None) -> SafeString:
     """Combines display_name + memorial_marker into one HTML unit, with correct bidi handling.
 

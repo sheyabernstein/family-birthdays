@@ -7,9 +7,9 @@
 {% block icon_alt %}Yahrzeit{% endblock %}
 {% block body %}
     {% if is_late %}
-        <p><strong>{{ occurrence.person.display_name }}</strong>{{ occurrence.person|with_hebrew_first_name }}'s yahrzeit was {{ occurrence.occurrence_date|weekday_naturalday:today }}.</p>
+        <p><strong>{{ occurrence.person.display_name }}</strong>{{ occurrence.person|possessive_with_hebrew_first_name }} yahrzeit was {{ occurrence.occurrence_date|weekday_naturalday:today }}.</p>
     {% else %}
-        <p><strong>{{ occurrence.person.display_name }}</strong>{{ occurrence.person|with_hebrew_first_name }}'s yahrzeit is {{ occurrence.occurrence_date|weekday_naturalday:today }}.</p>
+        <p><strong>{{ occurrence.person.display_name }}</strong>{{ occurrence.person|possessive_with_hebrew_first_name }} yahrzeit is {{ occurrence.occurrence_date|weekday_naturalday:today }}.</p>
     {% endif %}
     {% comment %}
     Patronymic only, not _parents.html's parents_label too - both name

@@ -149,7 +149,7 @@ def test_occurrence_email_shows_the_subjects_hebrew_first_name(family):
 
     _subject, _body, html = _render_occurrence_message(occurrence, channel=ChannelEnum.EMAIL)
 
-    assert "(בלומא)" in html
+    assert "Blimi Rokach</strong>'s (בלומא) birthday" in html
 
 
 def test_occurrence_email_shows_the_parents_label_even_without_a_naming_collision(family):
@@ -318,7 +318,23 @@ def test_occurrence_sms_shows_the_subjects_hebrew_first_name(family):
 
     _subject, body, _html = _render_occurrence_message(occurrence, channel=ChannelEnum.SMS)
 
-    assert "(בלומא)" in body
+    assert "Blimi Rokach's (בלומא) birthday" in body
+
+
+def test_occurrence_sms_keeps_the_possessive_without_a_hebrew_first_name(family):
+    event_type = EventType.objects.get(family=None, code=EventType.BuiltinCode.BIRTHDAY)
+    person = Person.objects.create(family=family, first_name_en="Blimi", last_name_en="Rokach")
+    occurrence = Occurrence.objects.create(
+        person=person,
+        event_type=event_type,
+        hebrew_year=5786,
+        occurrence_date=timezone.localdate(),
+        send_date=timezone.localdate(),
+    )
+
+    _subject, body, _html = _render_occurrence_message(occurrence, channel=ChannelEnum.SMS)
+
+    assert "Blimi Rokach's birthday" in body
 
 
 def test_occurrence_sms_includes_the_hebrew_date_without_a_year(family):

@@ -11,9 +11,9 @@
             <p><strong>Mazel tov!</strong> {% if parents %}{{ parents|join:" & " }} had{% else %}There's{% endif %} a new baby{% with noun=occurrence.person.gender_noun_en %}{% if noun %} {{ noun }}{% endif %}{% endwith %}{% if not occurrence.person.is_unnamed %}, <strong>{{ occurrence.person.display_name }}</strong>{{ occurrence.person|with_hebrew_first_name }}{% endif %}{% if is_late %} {{ occurrence.occurrence_date|weekday_naturalday:today }}{% endif %}!</p>
         {% endwith %}
     {% elif is_late %}
-        <p><strong>{{ occurrence.person.display_name }}</strong>{{ occurrence.person|with_hebrew_first_name }}'s birthday was {{ occurrence.occurrence_date|weekday_naturalday:today }}.</p>
+        <p><strong>{{ occurrence.person.display_name }}</strong>{{ occurrence.person|possessive_with_hebrew_first_name }} birthday was {{ occurrence.occurrence_date|weekday_naturalday:today }}.</p>
     {% else %}
-        <p><strong>{{ occurrence.person.display_name }}</strong>{{ occurrence.person|with_hebrew_first_name }}'s birthday is {{ occurrence.occurrence_date|weekday_naturalday:today }}!</p>
+        <p><strong>{{ occurrence.person.display_name }}</strong>{{ occurrence.person|possessive_with_hebrew_first_name }} birthday is {{ occurrence.occurrence_date|weekday_naturalday:today }}!</p>
     {% endif %}
     {% if not is_newborn %}
         {% include "notifications/email/_parents.html" with person=occurrence.person %}
