@@ -25,6 +25,7 @@ from reversion.signals import post_revision_commit
 from family.access import person_is_visible, person_is_visible_to, union_is_visible
 from family.forms import PersonSuggestionForm, UnionSuggestionForm
 from family.models import SUGGESTABLE_PERSON_FIELDS, SUGGESTABLE_UNION_FIELDS, Person, Suggestion, Union
+from family.suggestion_diff import attach_diffs
 from tenants.mixins import FamilyEditorRequiredMixin, FamilyRequiredMixin
 
 
@@ -258,6 +259,7 @@ class SuggestionsView(FamilyRequiredMixin, TemplateView):
             )
             for suggestion in queue:
                 suggestion.apply_url, suggestion.apply_label = _apply_url_and_label(suggestion)
+            attach_diffs(queue)
             context["review_queue"] = queue
         return context
 

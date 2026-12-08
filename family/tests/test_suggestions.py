@@ -466,3 +466,26 @@ def test_suggestions_page_shows_the_review_queue_only_to_editors(client, family)
     resp = client.get("/suggestions/")
     assert resp.status_code == 200
     assert len(resp.context["review_queue"]) == 1
+
+
+def test_review_queue_shows_the_diff_of_an_edit_not_the_raw_form(client, family):
+    editor = _member(family, FamilyMembership.Role.EDITOR)
+    submitter = _member(family, FamilyMembership.Role.MEMBER)
+    target = Person.objects.create(
+        family=family, first_name_he="אברהם", first_name_en="Avrumi", nickname="Old"
+    )
+    Suggestion.objects.create(
+        family=family,
+        submitted_by=submitter,
+        target_model=Suggestion.TargetModel.PERSON,
+        target_person=target,
+        proposed_changes={"first_name_he": "אברהם", "first_name_en": "Avrumi", "nickname": "Avi"},
+    )
+    _login_as(client, editor, family)
+
+    html = client.get("/suggestions/").content.decode()
+
+    assert "Proposed change" in html
+    assert ">Old<" in html and ">Avi<" in html
+    assert "2 unchanged fields" in html
+    assert "first_name_en" not in html

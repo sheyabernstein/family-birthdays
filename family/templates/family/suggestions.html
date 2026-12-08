@@ -60,34 +60,49 @@
                         <tr class="suggestion-detail-row" hidden>
                             <td colspan="5">
                                 <div class="card" style="margin: 1rem;">
-                                    <table class="subscribe-table history-table">
-                                        <thead>
-                                            <tr>
-                                                <th>Field</th>
-                                                <th>Proposed value</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            {% for field, value in suggestion.proposed_changes.items %}
+                                    {% if suggestion.diff.rows %}
+                                        <table class="subscribe-table history-table suggestion-diff">
+                                            <thead>
                                                 <tr>
-                                                    <td>{{ field }}</td>
-                                                    <td>{{ value|default:"(blank)" }}</td>
+                                                    <th>Field</th>
+                                                    {% if not suggestion.diff.is_new %}<th>Current</th>{% endif %}
+                                                    <th>{% if suggestion.diff.is_new %}Proposed{% else %}Proposed change{% endif %}</th>
                                                 </tr>
-                                            {% endfor %}
-                                            {% if suggestion.link_kind %}
-                                                <tr>
-                                                    <td>{{ suggestion.get_link_kind_display }}</td>
-                                                    <td>{{ suggestion.link_with.display_name }}</td>
-                                                </tr>
-                                                {% for field, value in suggestion.link_union_changes.items %}
+                                            </thead>
+                                            <tbody>
+                                                {% for row in suggestion.diff.rows %}
                                                     <tr>
-                                                        <td>union.{{ field }}</td>
-                                                        <td>{{ value|default:"(blank)" }}</td>
+                                                        <td>{{ row.label }}</td>
+                                                        {% if not suggestion.diff.is_new %}
+                                                            <td class="diff-cell">
+                                                                <div class="diff-row diff-row-removed">{{ row.current|default:"(blank)" }}</div>
+                                                            </td>
+                                                        {% endif %}
+                                                        <td class="diff-cell">
+                                                            <div class="diff-row diff-row-added">{{ row.proposed|default:"(blank)" }}</div>
+                                                        </td>
                                                     </tr>
                                                 {% endfor %}
-                                            {% endif %}
-                                        </tbody>
-                                    </table>
+                                            </tbody>
+                                        </table>
+                                    {% else %}
+                                        <p class="muted">This suggestion doesn't change anything from the current record.</p>
+                                    {% endif %}
+                                    {% if suggestion.diff.unchanged %}
+                                        <details class="suggestion-unchanged">
+                                            <summary>{{ suggestion.diff.unchanged|length }} unchanged field{{ suggestion.diff.unchanged|length|pluralize }}</summary>
+                                            <table class="subscribe-table history-table">
+                                                <tbody>
+                                                    {% for row in suggestion.diff.unchanged %}
+                                                        <tr>
+                                                            <td>{{ row.label }}</td>
+                                                            <td>{{ row.current|default:"(blank)" }}</td>
+                                                        </tr>
+                                                    {% endfor %}
+                                                </tbody>
+                                            </table>
+                                        </details>
+                                    {% endif %}
                                 </div>
                             </td>
                         </tr>
