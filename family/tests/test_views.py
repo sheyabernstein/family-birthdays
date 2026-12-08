@@ -1317,6 +1317,26 @@ def test_person_export_colors_a_branch_and_leaves_the_tree_root_uncolored(client
     assert fills["Child"] != "00000000"
 
 
+def test_person_export_has_a_family_number_column(client, family):
+    owner = _member(family, FamilyMembership.Role.OWNER)
+    root = Person.objects.create(family=family, first_name_en="Root", last_name_en="Rokach")
+    Person.objects.create(family=family, first_name_en="Child", last_name_en="Rokach", father=root)
+    Person.objects.create(family=family, first_name_en="Stranger", last_name_en="Rokach")
+    family.tree_root = root
+    family.save(update_fields=["tree_root"])
+    _login_as(client, owner, family)
+
+    workbook = _export_workbook(client, "/people/export/")
+
+    sheet = workbook.active
+    assert sheet.cell(row=1, column=9).value == "Family #"
+    numbers = {row[0].value: row[8] for row in sheet.iter_rows(min_row=2)}
+    assert numbers["Root"].value == "01"
+    assert numbers["Child"].value == "01.01"
+    assert numbers["Child"].data_type == "s"
+    assert numbers["Stranger"].value in (None, "")
+
+
 def test_person_kvitel_viewable_by_a_plain_member(client, family):
     member = _member(family, FamilyMembership.Role.MEMBER)
     husband = Person.objects.create(
