@@ -534,3 +534,20 @@ def test_union_suggestion_form_wires_up_hebrew_autofill(client, family):
     for prefix in ("marriage", "engagement"):
         assert f'id="{prefix}-hebrew-autofill-note"' in html
         assert f'gregorianId: "id_{prefix}_date_gregorian"' in html
+
+
+def test_review_queue_says_an_empty_new_suggestion_proposes_nothing(client, family):
+    editor = _member(family, FamilyMembership.Role.EDITOR)
+    submitter = _member(family, FamilyMembership.Role.MEMBER)
+    Suggestion.objects.create(
+        family=family,
+        submitted_by=submitter,
+        target_model=Suggestion.TargetModel.PERSON,
+        proposed_changes={"first_name_he": "", "nickname": ""},
+    )
+    _login_as(client, editor, family)
+
+    html = client.get("/suggestions/").content.decode()
+
+    assert "doesn't propose anything" in html
+    assert "from the current record" not in html

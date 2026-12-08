@@ -86,7 +86,7 @@
                                             </tbody>
                                         </table>
                                     {% else %}
-                                        <p class="muted">This suggestion doesn't change anything from the current record.</p>
+                                        <p class="muted">{% if suggestion.diff.is_new %}This suggestion doesn't propose anything.{% else %}This suggestion doesn't change anything from the current record.{% endif %}</p>
                                     {% endif %}
                                     {% if suggestion.diff.unchanged %}
                                         <details class="suggestion-unchanged">

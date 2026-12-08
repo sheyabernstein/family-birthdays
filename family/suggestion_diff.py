@@ -143,6 +143,10 @@ def _rows_for(
             continue
         new_value = _normalize(proposed[name])
         field = model._meta.get_field(name)
+        # An unchecked bool is the form's default, not something the
+        # submitter filled in - only worth a row when it changes a real record.
+        if current is None and isinstance(field, BooleanField) and not new_value:
+            continue
         raw_current = getattr(current, field.attname, None) if current else None
         old_value = _normalize(raw_current)
         row = DiffRow(
@@ -155,8 +159,9 @@ def _rows_for(
 
 
 def _person_pks(suggestion: Suggestion) -> set[int]:
-    """Every Person pk this suggestion's rows might need to name: proposed and current parents."""
+    """Every Person pk this suggestion's rows might need to name: proposed and current parents, and a link target."""
     pks = {suggestion.proposed_changes.get(name) for name in ("father", "mother")}
+    pks.add(suggestion.link_with_id)
     if suggestion.target_person_id:
         pks |= {suggestion.target_person.father_id, suggestion.target_person.mother_id}
     return {pk for pk in pks if pk}
@@ -165,9 +170,10 @@ def _person_pks(suggestion: Suggestion) -> set[int]:
 def attach_diffs(suggestions: Iterable[Suggestion]) -> None:
     """Sets .diff (a SuggestionDiff) on each suggestion.
 
-    Expects target_person/target_union/link_with already select_related
-    (see SuggestionsView). One query for every parent named across all
-    the suggestions, not one per suggestion.
+    Expects target_person/target_union already select_related (see
+    SuggestionsView). One query for every person named across all the
+    suggestions (parents and link targets alike, with the relations
+    hint's own prefetch), not one per suggestion.
     """
     suggestions = list(suggestions)
     pks: set[int] = set()
@@ -191,7 +197,7 @@ def attach_diffs(suggestions: Iterable[Suggestion]) -> None:
             link_row = DiffRow(
                 label=suggestion.get_link_kind_display(),
                 current="",
-                proposed=_person_option_label(suggestion.link_with),
+                proposed=_person_option_label(people[suggestion.link_with_id]),
             )
             pairs.append((link_row, True))
             pairs += _rows_for(
@@ -204,9 +210,7 @@ def attach_diffs(suggestions: Iterable[Suggestion]) -> None:
             )
         is_new = current is None
         if is_new:
-            # An unchecked bool ("No") is the form's default, not something
-            # the submitter actually filled in.
-            rows = [row for row, _ in pairs if row.proposed and row.proposed != "No"]
+            rows = [row for row, _ in pairs if row.proposed]
             unchanged: list[DiffRow] = []
         else:
             rows = [row for row, changed in pairs if changed]

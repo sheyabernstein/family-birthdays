@@ -235,10 +235,22 @@ def test_diff_of_a_union_edit_shows_status_and_dates(family, submitter):
 def test_attach_diffs_query_count_does_not_scale_with_the_number_of_suggestions(family, submitter):
     fathers = [_person(family, first_name_en=f"Father{n}") for n in range(4)]
     targets = [_person(family, first_name_en=f"Kid{n}", father=fathers[n]) for n in range(4)]
-    suggestions = [
+    for n, target in enumerate(targets):
         _edit_suggestion(family, submitter, target, father=fathers[(n + 1) % 4].pk)
-        for n, target in enumerate(targets)
-    ]
+    # A spouse-link suggestion's "Spouse of" label needs the linked
+    # person's own relations hint (spouse/children), which must come
+    # from the same batched lookup as everyone else's.
+    for n in range(4):
+        linked = _person(family, first_name_en=f"Linked{n}")
+        _person(family, first_name_en=f"LinkedKid{n}", father=linked)
+        Suggestion.objects.create(
+            family=family,
+            submitted_by=submitter,
+            target_model=Suggestion.TargetModel.PERSON,
+            proposed_changes={"first_name_he": "חדש", "first_name_en": f"New{n}"},
+            link_kind=Suggestion.LinkKind.SPOUSE,
+            link_with=linked,
+        )
     suggestions = list(Suggestion.objects.select_related("target_person", "link_with"))
 
     with CaptureQueriesContext(connection) as one:
@@ -247,3 +259,18 @@ def test_attach_diffs_query_count_does_not_scale_with_the_number_of_suggestions(
         attach_diffs(suggestions)
 
     assert len(many) == len(one)
+    assert len(many) <= 6
+
+
+def test_diff_of_a_new_person_keeps_a_text_value_that_happens_to_read_no(family, submitter):
+    suggestion = Suggestion.objects.create(
+        family=family,
+        submitted_by=submitter,
+        target_model=Suggestion.TargetModel.PERSON,
+        proposed_changes={"first_name_he": "נו", "nickname": "No", "dob_year_only": False},
+    )
+
+    diff = _diff(suggestion)
+
+    assert ("Nickname", "No") in [(row.label, row.proposed) for row in diff.rows]
+    assert "Year of birth only" not in [row.label for row in diff.rows]
