@@ -466,3 +466,88 @@ def test_suggestions_page_shows_the_review_queue_only_to_editors(client, family)
     resp = client.get("/suggestions/")
     assert resp.status_code == 200
     assert len(resp.context["review_queue"]) == 1
+
+
+def test_review_queue_shows_the_diff_of_an_edit_not_the_raw_form(client, family):
+    editor = _member(family, FamilyMembership.Role.EDITOR)
+    submitter = _member(family, FamilyMembership.Role.MEMBER)
+    target = Person.objects.create(
+        family=family, first_name_he="אברהם", first_name_en="Avrumi", nickname="Old"
+    )
+    Suggestion.objects.create(
+        family=family,
+        submitted_by=submitter,
+        target_model=Suggestion.TargetModel.PERSON,
+        target_person=target,
+        proposed_changes={"first_name_he": "אברהם", "first_name_en": "Avrumi", "nickname": "Avi"},
+    )
+    _login_as(client, editor, family)
+
+    html = client.get("/suggestions/").content.decode()
+
+    assert "Proposed change" in html
+    assert ">Old<" in html and ">Avi<" in html
+    assert "2 unchanged fields" in html
+    assert "first_name_en" not in html
+
+
+# The suggestion forms prefill/validate Hebrew dates exactly like the
+# real edit forms do - see hebrew_autofill.js / hebrew_mismatch_warning.js.
+
+
+def test_person_suggestion_form_wires_up_hebrew_autofill_and_mismatch_warning(client, family):
+    member = _member(family, FamilyMembership.Role.MEMBER)
+    _login_as(client, member, family)
+
+    html = client.get("/suggestions/person/new/").content.decode()
+
+    assert "family/js/hebrew_autofill.js" in html
+    assert "family/js/hebrew_mismatch_warning.js" in html
+    for prefix in ("dob", "dod"):
+        assert f'id="{prefix}-hebrew-autofill-note"' in html
+        assert f'id="{prefix}-hebrew-mismatch-warning"' in html
+        assert f'gregorianId: "id_{prefix}_gregorian"' in html
+    assert "id_dob_gregorian" in html and "id_dob_hebrew_year" in html
+
+
+def test_person_suggestion_form_wires_up_autofill_for_a_proposed_marriage(client, family):
+    member = _member(family, FamilyMembership.Role.MEMBER)
+    existing = Person.objects.create(family=family, first_name_he="Existing")
+    _login_as(client, member, family)
+
+    html = client.get(f"/suggestions/person/new/?link_kind=spouse&link_with={existing.uuid}").content.decode()
+
+    assert 'id="link-union-marriage-hebrew-autofill-note"' in html
+    assert 'gregorianId: "id_link_union_marriage_date_gregorian"' in html
+
+
+def test_union_suggestion_form_wires_up_hebrew_autofill(client, family):
+    member = _member(family, FamilyMembership.Role.MEMBER)
+    anchor = Person.objects.create(
+        family=family, first_name_he="Anchor", visibility=Person.Visibility.EVERYONE
+    )
+    _login_as(client, member, family)
+
+    html = client.get(f"/suggestions/union/new/?anchor={anchor.uuid}").content.decode()
+
+    assert "family/js/hebrew_autofill.js" in html
+    for prefix in ("marriage", "engagement"):
+        assert f'id="{prefix}-hebrew-autofill-note"' in html
+        assert f'gregorianId: "id_{prefix}_date_gregorian"' in html
+
+
+def test_review_queue_says_an_empty_new_suggestion_proposes_nothing(client, family):
+    editor = _member(family, FamilyMembership.Role.EDITOR)
+    submitter = _member(family, FamilyMembership.Role.MEMBER)
+    Suggestion.objects.create(
+        family=family,
+        submitted_by=submitter,
+        target_model=Suggestion.TargetModel.PERSON,
+        proposed_changes={"first_name_he": "", "nickname": ""},
+    )
+    _login_as(client, editor, family)
+
+    html = client.get("/suggestions/").content.decode()
+
+    assert "doesn't propose anything" in html
+    assert "from the current record" not in html
