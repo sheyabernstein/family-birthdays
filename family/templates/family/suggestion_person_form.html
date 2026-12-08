@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load static form_extras %}
+{% load static family_extras form_extras %}
 {% block title %}{% if target_person %}Suggest a change to {{ target_person.display_name }}{% else %}Suggest a new person{% endif %} - {{ block.super }}{% endblock %}
 {% block content %}
     <div class="page-header">
@@ -49,6 +49,8 @@
                 <div class="form-field">{% field_label form.dob_hebrew_month %}{{ form.dob_hebrew_month }}</div>
                 <div class="form-field">{% field_label form.dob_hebrew_day %}{{ form.dob_hebrew_day }}</div>
             </div>
+            <p id="dob-hebrew-autofill-note" class="autofill-note" hidden>{% icon "triangle-alert" %}Prefilled from the Gregorian date above - double check it, especially if the birth was after sunset (the Hebrew date may have already advanced to the next day).</p>
+            <p id="dob-hebrew-mismatch-warning" class="autofill-note" hidden>{% icon "triangle-alert" %}This Hebrew date doesn't match the Gregorian date above by more than a day - double check them, unless the birth was after sunset and this is intentional.</p>
         </div>
         <div class="card form-section">
             <h2>Death</h2>
@@ -61,6 +63,8 @@
                 <div class="form-field">{% field_label form.dod_hebrew_month %}{{ form.dod_hebrew_month }}</div>
                 <div class="form-field">{% field_label form.dod_hebrew_day %}{{ form.dod_hebrew_day }}</div>
             </div>
+            <p id="dod-hebrew-autofill-note" class="autofill-note" hidden>{% icon "triangle-alert" %}Prefilled from the Gregorian date above - double check it, especially if the death was after sunset (the Hebrew date may have already advanced to the next day).</p>
+            <p id="dod-hebrew-mismatch-warning" class="autofill-note" hidden>{% icon "triangle-alert" %}This Hebrew date doesn't match the Gregorian date above by more than a day - double check them, unless the death was after sunset and this is intentional.</p>
         </div>
         {% if form.link_kind %}
             <div class="card form-section">
@@ -95,6 +99,9 @@
                             {{ form.link_union_marriage_hebrew_day }}
                         </div>
                     </div>
+                    <p id="link-union-marriage-hebrew-autofill-note"
+                       class="autofill-note"
+                       hidden>{% icon "triangle-alert" %}Prefilled from the Gregorian date above - double check it, especially if the wedding was after sunset (the Hebrew date may have already advanced to the next day).</p>
                 </div>
             </div>
         {% endif %}
@@ -106,8 +113,53 @@
           href="https://cdn.jsdelivr.net/npm/tom-select@2.3.1/dist/css/tom-select.css">
     <script src="https://cdn.jsdelivr.net/npm/tom-select@2.3.1/dist/js/tom-select.complete.min.js"></script>
     <script src="{% static 'family/js/person_picker.js' %}"></script>
+    <script src="{% static 'family/js/hebrew_autofill.js' %}"></script>
+    <script src="{% static 'family/js/hebrew_mismatch_warning.js' %}"></script>
     <script>
     initPersonPicker("#id_father, #id_mother{% if form.link_with %}, #id_link_with{% endif %}");
+
+    // Same Gregorian -> Hebrew prefill and mismatch warning as the real
+    // edit forms (person_form.html/union_form.html) - never authoritative,
+    // see hebrew_autofill.js.
+    initHebrewAutofill("{% url 'family:gregorian_to_hebrew' %}", [
+      {
+        gregorianId: "id_dob_gregorian",
+        yearId: "id_dob_hebrew_year",
+        monthId: "id_dob_hebrew_month",
+        dayId: "id_dob_hebrew_day",
+        noteId: "dob-hebrew-autofill-note",
+      },
+      {
+        gregorianId: "id_dod_gregorian",
+        yearId: "id_dod_hebrew_year",
+        monthId: "id_dod_hebrew_month",
+        dayId: "id_dod_hebrew_day",
+        noteId: "dod-hebrew-autofill-note",
+      },
+      {
+        gregorianId: "id_link_union_marriage_date_gregorian",
+        yearId: "id_link_union_marriage_hebrew_year",
+        monthId: "id_link_union_marriage_hebrew_month",
+        dayId: "id_link_union_marriage_hebrew_day",
+        noteId: "link-union-marriage-hebrew-autofill-note",
+      },
+    ]);
+    initHebrewMismatchWarning("{% url 'family:hebrew_to_gregorian' %}", [
+      {
+        gregorianId: "id_dob_gregorian",
+        yearId: "id_dob_hebrew_year",
+        monthId: "id_dob_hebrew_month",
+        dayId: "id_dob_hebrew_day",
+        warningId: "dob-hebrew-mismatch-warning",
+      },
+      {
+        gregorianId: "id_dod_gregorian",
+        yearId: "id_dod_hebrew_year",
+        monthId: "id_dod_hebrew_month",
+        dayId: "id_dod_hebrew_day",
+        warningId: "dod-hebrew-mismatch-warning",
+      },
+    ]);
     {% if form.link_kind %}
     // The union sub-fields only mean anything for link_kind=spouse -
     // father/mother is a plain field assignment with nothing else to propose.

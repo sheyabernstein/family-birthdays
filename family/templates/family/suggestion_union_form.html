@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load static form_extras %}
+{% load static family_extras form_extras %}
 {% block title %}{% if target_union %}Suggest a change to {{ person_a.display_name }}'s marriage{% else %}Suggest a union for {{ person_a.display_name }}{% endif %} - {{ block.super }}{% endblock %}
 {% block content %}
     <div class="page-header">
@@ -35,6 +35,7 @@
                 <div class="form-field">{% field_label form.engagement_hebrew_month %}{{ form.engagement_hebrew_month }}</div>
                 <div class="form-field">{% field_label form.engagement_hebrew_day %}{{ form.engagement_hebrew_day }}</div>
             </div>
+            <p id="engagement-hebrew-autofill-note" class="autofill-note" hidden>{% icon "triangle-alert" %}Prefilled from the Gregorian date above - double check it, especially if the engagement was after sunset (the Hebrew date may have already advanced to the next day).</p>
         </div>
         <div class="card form-section">
             <h2>Marriage</h2>
@@ -47,6 +48,7 @@
                 <div class="form-field">{% field_label form.marriage_hebrew_month %}{{ form.marriage_hebrew_month }}</div>
                 <div class="form-field">{% field_label form.marriage_hebrew_day %}{{ form.marriage_hebrew_day }}</div>
             </div>
+            <p id="marriage-hebrew-autofill-note" class="autofill-note" hidden>{% icon "triangle-alert" %}Prefilled from the Gregorian date above - double check it, especially if the wedding was after sunset (the Hebrew date may have already advanced to the next day).</p>
             {% if target_union %}
                 <div class="form-row">
                     <div class="form-field">{% field_label form.divorce_date_gregorian %}{{ form.divorce_date_gregorian }}</div>
@@ -64,4 +66,25 @@
         <script src="{% static 'family/js/person_picker.js' %}"></script>
         <script>initPersonPicker("#id_person_b");</script>
     {% endif %}
+    <script src="{% static 'family/js/hebrew_autofill.js' %}"></script>
+    <script>
+    // Same Gregorian -> Hebrew prefill as union_form.html - never
+    // authoritative, see hebrew_autofill.js.
+    initHebrewAutofill("{% url 'family:gregorian_to_hebrew' %}", [
+      {
+        gregorianId: "id_marriage_date_gregorian",
+        yearId: "id_marriage_hebrew_year",
+        monthId: "id_marriage_hebrew_month",
+        dayId: "id_marriage_hebrew_day",
+        noteId: "marriage-hebrew-autofill-note",
+      },
+      {
+        gregorianId: "id_engagement_date_gregorian",
+        yearId: "id_engagement_hebrew_year",
+        monthId: "id_engagement_hebrew_month",
+        dayId: "id_engagement_hebrew_day",
+        noteId: "engagement-hebrew-autofill-note",
+      },
+    ]);
+    </script>
 {% endblock %}
