@@ -12,7 +12,20 @@
     "github-actions",
     "npm",
     "pep621",
-    "pre-commit"
+    "pre-commit",
+    "custom.regex"
+  ],
+  "customManagers": [
+    {
+      "description": "The renovate version the lint job's validator is pinned to.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/ci\\.yml$/"],
+      "matchStrings": [
+        "renovate@(?<currentValue>\\S+) renovate-config-validator"
+      ],
+      "depNameTemplate": "renovate",
+      "datasourceTemplate": "npm"
+    }
   ],
   "pre-commit": {
     "enabled": true
