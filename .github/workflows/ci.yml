@@ -12,6 +12,9 @@ concurrency:
 
 env:
   PYTHON_VERSION: 3.15
+  # Bumped by renovate.json's custom manager. Pinned (not `latest`) so a new
+  # release can't break lint unrelated to a PR; needs Node 24+.
+  RENOVATE_VERSION: 45.30.1
   POETRY_VIRTUALENVS_IN_PROJECT: "true"
 
 jobs:
@@ -27,7 +30,7 @@ jobs:
 
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: 22
+          node-version: 24
           cache: yarn
 
       - uses: abatilo/actions-poetry@3765cf608f2d4a72178a9fc5b918668e542b89b1 # v4.0.0
@@ -74,6 +77,12 @@ jobs:
 
       - name: stylelint
         run: yarn run stylelint "**/*.css"
+
+      # A typo'd renovate.json fails silently on the app's side (a
+      # config-error issue instead of any PRs), so catch it before merge.
+      # Renovate 45+ needs Node 24+, hence this job's node-version.
+      - name: renovate-config-validator
+        run: npx --yes --package renovate@${{ env.RENOVATE_VERSION }} renovate-config-validator --strict
 
   test:
     runs-on: ubuntu-latest
