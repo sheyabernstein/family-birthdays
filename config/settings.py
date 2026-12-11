@@ -356,6 +356,18 @@ CELERY_BROKER_TRANSPORT_OPTIONS = {
 }
 CELERY_WORKER_PREFETCH_MULTIPLIER = 1
 CELERY_TASK_DEFAULT_QUEUE = TaskPriority.NORMAL
+# Which queue each task dispatches on - the `queue=` decorator argument this
+# replaces is deprecated and has no effect from Celery 6.0, which would
+# silently drop every task onto the default queue above. A task missing here
+# does exactly that, so config/tests/test_celery.py fails on one.
+CELERY_TASK_ROUTES = {
+    "accounts.tasks.send_magic_link_message": {"queue": TaskPriority.HIGH},
+    "notifications.tasks.send_message": {"queue": TaskPriority.NORMAL},
+    "family.tasks.send_suggestion_digests": {"queue": TaskPriority.LOW},
+    "notifications.tasks.compute_occurrences": {"queue": TaskPriority.LOW},
+    "notifications.tasks.send_due_notifications": {"queue": TaskPriority.LOW},
+    "notifications.tasks.send_due_broadcasts": {"queue": TaskPriority.LOW},
+}
 # send_message's own acks_late=True (notifications.tasks) means a broker
 # connection drop mid-send is a real race: the worker could keep running
 # its own already-in-flight copy while the broker redelivers a second
