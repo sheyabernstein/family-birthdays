@@ -14,6 +14,9 @@
     "pep621",
     "pre-commit"
   ],
+  "pre-commit": {
+    "enabled": true
+  },
   "dependencyDashboard": {
     "enabled": true
   },
@@ -27,9 +30,8 @@
   "automergeStrategy": "squash",
   "packageRules": [
     {
-      "description": "Minor/patch/digest bumps of stable (>=1.0) deps merge themselves once required CI passes.",
+      "description": "Minor/patch/digest bumps merge themselves once required CI passes, 0.x included (a group only automerges if every update in it does).",
       "matchUpdateTypes": ["minor", "patch", "digest", "pin", "pinDigest"],
-      "matchCurrentVersion": "!/^v?0\\./",
       "automerge": true
     },
     {
@@ -59,6 +61,15 @@
       "groupName": "python deps",
       "matchManagers": ["pep621"],
       "matchUpdateTypes": ["minor", "patch"]
+    },
+    {
+      "description": "ruff and black are pinned twice (pyproject/poetry.lock and .pre-commit-config.yaml) and AGENTS.md requires both to match, so each moves in one PR.",
+      "groupName": "ruff",
+      "matchPackageNames": ["ruff", "astral-sh/ruff-pre-commit"]
+    },
+    {
+      "groupName": "black",
+      "matchPackageNames": ["black", "psf/black"]
     },
     {
       "groupName": "github actions",

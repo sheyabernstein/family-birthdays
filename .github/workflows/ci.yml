@@ -77,9 +77,11 @@ jobs:
 
       # A typo'd renovate.json fails silently on the app's side (a
       # config-error issue instead of any PRs), so catch it before merge.
-      # Renovate 45 needs Node 24+, hence this job's node-version.
+      # Renovate 45+ needs Node 24+, hence this job's node-version. Floats on
+      # `latest` because the hosted app can't be pinned either, so a schema
+      # change shows up here first.
       - name: renovate-config-validator
-        run: npx --yes --package renovate@45.30.1 renovate-config-validator --strict
+        run: npx --yes --package renovate@latest renovate-config-validator --strict
 
   test:
     runs-on: ubuntu-latest
