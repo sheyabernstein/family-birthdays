@@ -336,7 +336,7 @@ these build on.
   one `TracerProvider` per process (spans always recorded, regardless of
   whether `OTEL_ENABLED` attaches a real OTLP exporter) and instruments
   Django/Celery/Redis/psycopg2/botocore off it; `config/observability/
-  sentry.py` mirrors those same spans into Sentry via `SentrySpanProcessor`
+  sentry.py` exports those same spans to Sentry via sentry-sdk's `OTLPIntegration`
   rather than letting Sentry's own Django/Celery auto-instrumentation start
   a second, competing root span - see that module's own docstring for why
   this is what makes trace/span ids match across Tempo, Sentry, and the
