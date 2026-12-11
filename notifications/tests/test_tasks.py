@@ -11,7 +11,6 @@ from hdate.hebrew_date import Months
 from structlog.testing import capture_logs
 
 from accounts.models import Account
-from config.enums import TaskPriority
 from family.hebrew import gregorian_to_hebrew, resolve_send_date
 from family.models import Person, Union
 from notifications.audience import viewer_family_ids_for_union
@@ -35,30 +34,6 @@ from notifications.tests.helpers import member as _member
 from tenants.models import Family, FamilyMembership
 
 pytestmark = pytest.mark.django_db
-
-
-@pytest.mark.parametrize(
-    ["task", "expected_queue"],
-    [
-        [compute_occurrences, TaskPriority.LOW],
-        [send_due_notifications, TaskPriority.LOW],
-        [send_due_broadcasts, TaskPriority.LOW],
-        [send_message, TaskPriority.NORMAL],
-    ],
-    ids=[
-        "compute_occurrences is low priority",
-        "send_due_notifications is low priority",
-        "send_due_broadcasts is low priority",
-        "send_message is normal priority",
-    ],
-)
-def test_task_dispatches_on_the_expected_priority_queue(task, expected_queue):
-    """Regression guard for the queue= a task decorator sets - see AGENTS.md's
-    "Task retry backoff, priority, and SNS rate limiting" section for why
-    this is a named Celery queue, not Celery/kombu's own per-message Redis
-    priority. A decorator typo here would silently misroute a task onto
-    the wrong priority tier with no other test catching it."""
-    assert task.queue == expected_queue
 
 
 def test_send_message_has_bounded_retries_with_exponential_backoff():

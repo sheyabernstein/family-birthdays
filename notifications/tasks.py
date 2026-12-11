@@ -11,7 +11,6 @@ from django.template.loader import render_to_string
 from django.utils import timezone
 from hdate.hebrew_date import Months
 
-from config.enums import TaskPriority
 from config.logging_config import logger
 from config.observability import metrics
 from family.hebrew import (
@@ -426,7 +425,7 @@ def _compute_for_subject(
     return written, used_event_type_ids
 
 
-@shared_task(queue=TaskPriority.LOW)
+@shared_task
 def compute_occurrences() -> None:
     """Ensures every (person/union, event_type) pair has Occurrence rows out to the horizon.
 
@@ -527,7 +526,7 @@ def compute_occurrences_for_union(union: Union) -> None:
     )
 
 
-@shared_task(queue=TaskPriority.LOW)
+@shared_task
 def send_due_notifications() -> None:
     """Sends every due, unsent Occurrence's notifications.
 
@@ -932,7 +931,7 @@ def _render_broadcast_message(
     return "", text, ""
 
 
-@shared_task(queue=TaskPriority.LOW)
+@shared_task
 def send_due_broadcasts() -> None:
     """Sends every due, unsent Broadcast.
 
@@ -1083,7 +1082,6 @@ def _seconds_until_next_rate_limit_window() -> float:
 
 @shared_task(
     bind=True,
-    queue=TaskPriority.NORMAL,
     autoretry_for=(Exception,),
     dont_autoretry_for=(SmsUnrecoverableError, MessageRecordingError, SmsRateLimitedError),
     retry_backoff=True,

@@ -1,6 +1,5 @@
 from celery import Task, shared_task
 
-from config.enums import TaskPriority
 from config.logging_config import logger
 from notifications.enums import ChannelEnum, NotificationEventTypeLabel
 from notifications.services import send_email, send_sms
@@ -9,7 +8,6 @@ from notifications.sms import SmsRateLimitedError, SmsUnrecoverableError
 
 @shared_task(
     bind=True,
-    queue=TaskPriority.HIGH,
     autoretry_for=(Exception,),
     dont_autoretry_for=(SmsUnrecoverableError,),
     retry_backoff=True,
@@ -33,9 +31,9 @@ def send_magic_link_message(
 ) -> None:
     """Sends a magic-link sign-in email/SMS.
 
-    Always TaskPriority.HIGH - a human is sitting on the sign-in page
-    waiting for this, unlike an ordinary notification (see
-    config.enums.TaskPriority). retry_backoff_max is far shorter than
+    Always TaskPriority.HIGH (routed in CELERY_TASK_ROUTES, config/settings.py) -
+    a human is sitting on the sign-in page waiting for this, unlike an
+    ordinary notification (see config.enums.TaskPriority). retry_backoff_max is far shorter than
     notifications.tasks.send_message's own (60s, not 600s) for the same
     reason: a sign-in link retried 10 minutes from now is as good as
     useless to someone waiting on it right now. Takes the already-

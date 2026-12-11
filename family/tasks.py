@@ -68,7 +68,6 @@ from django.db import transaction
 from django.template.loader import render_to_string
 
 from accounts.models import Account
-from config.enums import TaskPriority
 from family.models import Suggestion
 from notifications.audience import available_channels
 from notifications.enums import ChannelEnum
@@ -285,7 +284,7 @@ def _send_resolved_digests() -> None:
         )
 
 
-@shared_task(queue=TaskPriority.LOW)
+@shared_task
 def send_suggestion_digests() -> None:
     """Claims newly-pending and newly-resolved suggestions and sends one digest per recipient.
 

@@ -649,8 +649,8 @@ for the project-wide orientation these build on.
   single-digit seconds, not the "up to several minutes" a
   `retry_backoff_max=600` reads like at a glance.
 - **`config.enums.TaskPriority` is a 3-tier enum of Celery *queue names*
-  (`HIGH="high"`/`NORMAL="normal"`/`LOW="low"`), passed as `queue=` on
-  every `@shared_task`, not Celery/kombu's own per-message Redis
+  (`HIGH="high"`/`NORMAL="normal"`/`LOW="low"`), assigned per task in
+  `CELERY_TASK_ROUTES` (`config/settings.py`), not Celery/kombu's own per-message Redis
   priority (`Task.apply_async`'s `priority=` kwarg /
   `broker_transport_options["priority_steps"]`).** `HIGH` is the
   magic-link sign-in task (`accounts.tasks.send_magic_link_message` - a
@@ -686,13 +686,20 @@ for the project-wide orientation these build on.
   `docker/entrypoints/worker.sh`'s `celery worker -Q high,normal,low`
   is what actually declares the consumption order - order matters there,
   not just membership. `CELERY_TASK_DEFAULT_QUEUE = TaskPriority.NORMAL`
-  covers anything dispatched with no explicit `queue=` (Celery's own
+  covers anything dispatched with no explicit route (Celery's own
   built-in `backend_cleanup` periodic task, notably) so it still lands
   somewhere the worker is listening. `CELERY_WORKER_PREFETCH_MULTIPLIER=1`
   is still required regardless of this change: otherwise the worker
   prefetches a batch of low-priority tasks before a high-priority one
   ever gets a chance to jump the line, silently defeating the whole
   point of separate queues.
+  **Routing lives in `CELERY_TASK_ROUTES`, not a `queue=` decorator
+  argument** - that attribute is deprecated and has no effect from Celery
+  6.0, which would silently drop every task onto `normal` (a magic-link
+  sign-in queued behind notification sends). The cost is that a new task
+  with no entry there does exactly that, so `config/tests/test_celery.py`
+  fails on any task without an explicit route (and on a route naming a
+  task that no longer exists, e.g. after a rename).
 - **AWS SNS's real 10 req/s account-wide `Publish` limit is enforced with
   a Redis-backed global counter checked inside `SnsSmsBackend.send()`
   (`notifications/sms.py`'s `_check_sns_publish_rate_limit`), not
