@@ -31,6 +31,24 @@ staticfiles/
 # is used by the Django/Celery image itself.
 node_modules/
 yarn-error.log
+package.json
+yarn.lock
+eslint.config.js
+.prettierignore
+.stylelintrc.json
+
+# Lint/test/dependency-bot config and docs - none of it is read at runtime,
+# and a change to any of it shouldn't invalidate the image's `COPY . .`
+# layers (CI's build job relies on that for a fast, fully cached rebuild).
+.pre-commit-config.yaml
+renovate.json
+**/*.md
+LICENSE
+
+# Tests (and the root conftest) never run inside the image.
+**/tests/
+conftest.py
+**/conftest.py
 
 Dockerfile
 docker-compose.yml
