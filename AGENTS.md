@@ -284,15 +284,48 @@ each with a `test_*.py` per source module (`family/tests/test_views.py`
 tests `family/views.py`). Only the root `conftest.py` lives at the project
 root - no catch-all top-level `tests/` directory.
 
+**The test tree mirrors the source tree, subpackages included** - a source
+subpackage gets a same-named subpackage under the app's `tests/`, with its
+own `__init__.py`: `config/observability/sentry.py` is tested by
+`config/tests/observability/test_sentry.py`, `family/templatetags/
+family_extras.py` by `family/tests/templatetags/test_family_extras.py`,
+never a flattened `test_observability_sentry.py`. A test file is named for
+the module it covers (`notifications_extras.py` ->
+`test_notifications_extras.py`). The exceptions are tests of something that
+isn't one module - a feature spanning several (`family/tests/test_help.py`,
+`notifications/tests/test_rendering.py`) or a non-Python artifact
+(`config/tests/test_worker_healthcheck_script.py`, a shell script) - which
+are named for the thing they test instead.
+
 **Tests are plain functions, never `unittest.TestCase`/class-based
 groupings** - a `self`-taking method gains nothing over a fixture, and a
 class just adds a name to keep in sync. Context a class boundary would have
 given moves into the function's own name (a shared prefix like
-`test_broadcast_audience_...`) or a plain comment above the group. A fixture
-used by only one test module is defined there; shared within an app, it
-goes in that app's `tests/conftest.py`; shared across app boundaries, the
-root `conftest.py`. Don't hoist a fixture higher than its actual usage
-requires.
+`test_broadcast_audience_...`) or a plain comment above the group.
+
+**A fixture lives in the nearest `conftest.py` that covers every test file
+using it** - never higher than its actual usage requires:
+
+- used by one test module: defined in that module
+  (`config/tests/observability/test_sentry.py`'s `sentry_transport`);
+- shared by several modules in one directory: that directory's
+  `conftest.py` (`notifications/tests/conftest.py`'s event-type fixtures;
+  a `config/tests/observability/conftest.py` for something several
+  observability tests need);
+- shared across app boundaries: the root `conftest.py`.
+
+**A plain function shared between test files is not a fixture** - nothing
+to inject, no setup/teardown - so it goes in a `helpers.py` next to the
+tests (`config/tests/observability/helpers.py`'s `sample_value`,
+`tenants/tests/helpers.py`'s `make_member`/`login_as`,
+`family/tests/helpers.py`'s `make_person`), in the app that owns the model
+it builds, and is imported normally. A test module never imports from a
+`conftest.py`: conftest is for pytest to load, not for code to import. If a
+helper needs pytest's own injection (`db`, `settings`, `monkeypatch`), make
+it a fixture instead. And only a *genuine* duplicate gets merged: a helper
+with the same name but different behavior (`family/tests/test_suggestions.py`
+and `tenants/tests/test_views.py` each build `_member` accounts with their
+own uniqueness scheme) stays local to its module.
 
 A test that only reproduces on a specific real-world date freezes "today"
 with `freezegun`'s `freeze_time(...)` rather than being written to only

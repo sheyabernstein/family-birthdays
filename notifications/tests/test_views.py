@@ -11,24 +11,9 @@ from family.models import Person, Union
 from notifications.enums import ShiftReason
 from notifications.models import Broadcast, EventType, NotificationPreference, Occurrence
 from tenants.models import FamilyMembership
+from tenants.tests.helpers import login_as, make_member
 
 pytestmark = pytest.mark.django_db
-
-
-def _member(family, role):
-    account = Account.objects.create_user(email=f"{role}@example.com")
-    FamilyMembership.objects.create(account=account, family=family, role=role)
-    return account
-
-
-def _login_as(client, account, family):
-    client.force_login(account)
-    session = client.session
-    session["family_id"] = family.id
-    session.save()
-    # Already "recently seen" - keeps the capture below from picking up
-    # TrackLastSeenMiddleware's own one-time update (see that class's docstring).
-    Account.objects.filter(pk=account.pk).update(last_seen_at=timezone.now())
 
 
 def test_staff_can_see_the_schedule(client):
@@ -61,7 +46,7 @@ def test_toggle_mute_rejects_a_person_outside_your_family(client, two_families):
     family_a, family_b, account_a, _ = two_families
     person_b = Person.objects.create(family=family_b, first_name_en="Other", last_name_en="Family")
     event_type = EventType.objects.get(family=None, code=EventType.BuiltinCode.BIRTHDAY)
-    _login_as(client, account_a, family_a)
+    login_as(client, account_a, family_a)
 
     resp = client.post(
         "/notifications/toggle/",
@@ -77,7 +62,7 @@ def test_toggle_mute_rejects_an_event_type_outside_your_family(client, two_famil
     other_familys_event_type = EventType.objects.create(
         family=family_b, code="reunion", name="Reunion", anchor="birth"
     )
-    _login_as(client, account_a, family_a)
+    login_as(client, account_a, family_a)
 
     resp = client.post(
         "/notifications/toggle/",
@@ -93,8 +78,8 @@ def test_toggle_mute_rejects_the_broadcast_event_type(client, family):
     # itself should still refuse it.
     person = Person.objects.create(family=family, first_name_en="Test", last_name_en="Person")
     event_type = EventType.objects.get(family=None, code=EventType.BuiltinCode.BROADCAST)
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
 
     resp = client.post(
         "/notifications/toggle/",
@@ -111,8 +96,8 @@ def test_toggle_mute_rejects_both_a_person_and_a_union(client, family, birthday_
     person = Person.objects.create(family=family, first_name_en="Test", last_name_en="Person")
     person_b = Person.objects.create(family=family, first_name_en="Other", last_name_en="Person")
     union = Union.objects.create(person_a=person, person_b=person_b, status=Union.Status.MARRIED)
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
 
     resp = client.post(
         "/notifications/toggle/",
@@ -128,9 +113,9 @@ def test_toggle_mute_rejects_both_a_person_and_a_union(client, family, birthday_
 
 
 def test_toggle_mute_creates_a_person_override_when_none_exists(client, family, birthday_event_type):
-    owner = _member(family, FamilyMembership.Role.OWNER)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
     person = Person.objects.create(family=family, first_name_en="Test", last_name_en="Person")
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     resp = client.post(
         "/notifications/toggle/",
@@ -147,7 +132,7 @@ def test_toggle_mute_creates_a_person_override_when_none_exists(client, family, 
 
 
 def test_toggle_mute_removes_an_existing_override(client, family, birthday_event_type):
-    owner = _member(family, FamilyMembership.Role.OWNER)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
     person = Person.objects.create(family=family, first_name_en="Test", last_name_en="Person")
     NotificationPreference.objects.create(
         account=owner,
@@ -156,7 +141,7 @@ def test_toggle_mute_removes_an_existing_override(client, family, birthday_event
         channel="email",
         state=NotificationPreference.State.MUTED,
     )
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     resp = client.post(
         "/notifications/toggle/",
@@ -168,12 +153,12 @@ def test_toggle_mute_removes_an_existing_override(client, family, birthday_event
 
 
 def test_toggle_mute_creates_a_union_override(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
     person_a = Person.objects.create(family=family, first_name_en="A", last_name_en="Test")
     person_b = Person.objects.create(family=family, first_name_en="B", last_name_en="Test")
     union = Union.objects.create(person_a=person_a, person_b=person_b, status=Union.Status.MARRIED)
     anniversary = EventType.objects.get(family=None, code=EventType.BuiltinCode.ANNIVERSARY)
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     resp = client.post(
         "/notifications/toggle/",
@@ -187,9 +172,9 @@ def test_toggle_mute_creates_a_union_override(client, family):
 
 
 def test_toggle_mute_redirects_to_dashboard_by_default(client, family, birthday_event_type):
-    owner = _member(family, FamilyMembership.Role.OWNER)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
     person = Person.objects.create(family=family, first_name_en="Test", last_name_en="Person")
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     resp = client.post(
         "/notifications/toggle/",
@@ -200,8 +185,8 @@ def test_toggle_mute_redirects_to_dashboard_by_default(client, family, birthday_
 
 
 def test_owner_can_create_a_broadcast(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
 
     resp = client.post("/broadcasts/new/", {"text": "Hello family", "send_at": "2030-01-01T10:00"})
 
@@ -213,8 +198,8 @@ def test_owner_can_create_a_broadcast(client, family):
 
 
 def test_broadcast_can_be_tied_to_multiple_people(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
     person_a = Person.objects.create(family=family, first_name_en="A", last_name_en="Person")
     person_b = Person.objects.create(family=family, first_name_en="B", last_name_en="Person")
 
@@ -229,8 +214,8 @@ def test_broadcast_can_be_tied_to_multiple_people(client, family):
 
 
 def test_plain_member_cannot_create_a_broadcast(client, family):
-    member_account = _member(family, FamilyMembership.Role.MEMBER)
-    _login_as(client, member_account, family)
+    member_account = make_member(family, FamilyMembership.Role.MEMBER)
+    login_as(client, member_account, family)
 
     resp = client.post("/broadcasts/new/", {"text": "Hello family", "send_at": "2030-01-01T10:00"})
 
@@ -241,7 +226,7 @@ def test_plain_member_cannot_create_a_broadcast(client, family):
 def test_broadcast_people_are_scoped_to_the_current_family(client, two_families):
     family_a, family_b, account_a, _ = two_families
     Person.objects.create(family=family_b, first_name_en="Other", last_name_en="Family")
-    _login_as(client, account_a, family_a)
+    login_as(client, account_a, family_a)
 
     resp = client.get("/broadcasts/")
 
@@ -254,12 +239,12 @@ def test_broadcast_people_picker_excludes_untracked_people(client, family):
     # An untracked person (notifications_enabled=False - a lineage-only
     # stub, see AGENTS.md) never gets notified of anything, so there's
     # nothing to pick them for here.
-    owner = _member(family, FamilyMembership.Role.OWNER)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
     tracked = Person.objects.create(family=family, first_name_en="Tracked", last_name_en="Person")
     untracked = Person.objects.create(
         family=family, first_name_en="Untracked", last_name_en="Person", notifications_enabled=False
     )
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     resp = client.get("/broadcasts/")
 
@@ -269,13 +254,13 @@ def test_broadcast_people_picker_excludes_untracked_people(client, family):
 
 
 def test_broadcast_edit_keeps_an_already_tied_person_who_became_untracked(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
     person = Person.objects.create(family=family, first_name_en="Was", last_name_en="Tracked")
     broadcast = Broadcast.objects.create(family=family, text="Draft", created_by=owner)
     broadcast.people.add(person)
     person.notifications_enabled = False
     person.save(update_fields=["notifications_enabled"])
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     resp = client.get(f"/broadcasts/{broadcast.uuid}/edit/")
 
@@ -283,8 +268,8 @@ def test_broadcast_edit_keeps_an_already_tied_person_who_became_untracked(client
 
 
 def test_broadcast_edit_page_is_reachable_before_it_sends(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
     broadcast = Broadcast.objects.create(family=family, text="Draft", created_by=owner)
 
     resp = client.post(
@@ -297,8 +282,8 @@ def test_broadcast_edit_page_is_reachable_before_it_sends(client, family):
 
 
 def test_broadcast_cannot_be_edited_once_sent(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
     broadcast = Broadcast.objects.create(
         family=family, text="Already sent", created_by=owner, is_sent=True, sent_at=timezone.now()
     )
@@ -313,8 +298,8 @@ def test_broadcast_cannot_be_edited_once_sent(client, family):
 
 
 def test_broadcast_can_be_cancelled_before_it_sends(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
     broadcast = Broadcast.objects.create(family=family, text="Draft", created_by=owner)
 
     resp = client.post(f"/broadcasts/{broadcast.uuid}/delete/")
@@ -324,8 +309,8 @@ def test_broadcast_can_be_cancelled_before_it_sends(client, family):
 
 
 def test_broadcast_cannot_be_cancelled_once_sent(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
     broadcast = Broadcast.objects.create(
         family=family, text="Already sent", created_by=owner, is_sent=True, sent_at=timezone.now()
     )
@@ -337,9 +322,9 @@ def test_broadcast_cannot_be_cancelled_once_sent(client, family):
 
 
 def test_broadcasts_page_only_shows_own_pending_broadcasts_to_an_editor(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    editor = _member(family, FamilyMembership.Role.EDITOR)
-    _login_as(client, editor, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    editor = make_member(family, FamilyMembership.Role.EDITOR)
+    login_as(client, editor, family)
     Broadcast.objects.create(family=family, text="Owner draft", created_by=owner)
     Broadcast.objects.create(family=family, text="Editor draft", created_by=editor)
 
@@ -350,9 +335,9 @@ def test_broadcasts_page_only_shows_own_pending_broadcasts_to_an_editor(client, 
 
 
 def test_broadcasts_page_shows_sent_broadcasts_to_everyone(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    editor = _member(family, FamilyMembership.Role.EDITOR)
-    _login_as(client, editor, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    editor = make_member(family, FamilyMembership.Role.EDITOR)
+    login_as(client, editor, family)
     Broadcast.objects.create(
         family=family, text="Owner sent update", created_by=owner, is_sent=True, sent_at=timezone.now()
     )
@@ -363,10 +348,10 @@ def test_broadcasts_page_shows_sent_broadcasts_to_everyone(client, family):
 
 
 def test_broadcasts_page_shows_everyones_pending_broadcasts_to_a_superuser(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
     superuser = Account.objects.create_superuser(email="root@example.com")
     FamilyMembership.objects.create(account=superuser, family=family, role=FamilyMembership.Role.EDITOR)
-    _login_as(client, superuser, family)
+    login_as(client, superuser, family)
     Broadcast.objects.create(family=family, text="Owner draft", created_by=owner)
 
     resp = client.get("/broadcasts/")
@@ -375,9 +360,9 @@ def test_broadcasts_page_shows_everyones_pending_broadcasts_to_a_superuser(clien
 
 
 def test_editor_cannot_edit_or_cancel_another_editors_pending_broadcast(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    editor = _member(family, FamilyMembership.Role.EDITOR)
-    _login_as(client, editor, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    editor = make_member(family, FamilyMembership.Role.EDITOR)
+    login_as(client, editor, family)
     broadcast = Broadcast.objects.create(family=family, text="Owner draft", created_by=owner)
 
     edit_resp = client.post(
@@ -392,10 +377,10 @@ def test_editor_cannot_edit_or_cancel_another_editors_pending_broadcast(client, 
 
 
 def test_superuser_can_edit_another_editors_pending_broadcast(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
     superuser = Account.objects.create_superuser(email="root@example.com")
     FamilyMembership.objects.create(account=superuser, family=family, role=FamilyMembership.Role.EDITOR)
-    _login_as(client, superuser, family)
+    login_as(client, superuser, family)
     broadcast = Broadcast.objects.create(family=family, text="Owner draft", created_by=owner)
 
     resp = client.post(
@@ -427,7 +412,7 @@ def test_broadcast_endpoints_404_for_a_broadcast_outside_your_family(
 ):
     family_a, family_b, account_a, account_b = two_families
     broadcast = Broadcast.objects.create(family=family_b, text="Not yours", created_by=account_b)
-    _login_as(client, account_a, family_a)
+    login_as(client, account_a, family_a)
 
     resp = getattr(client, method)(f"/broadcasts/{broadcast.uuid}/{url_suffix}")
 
@@ -439,7 +424,7 @@ def test_broadcast_endpoints_404_for_a_broadcast_outside_your_family(
 def test_broadcast_list_only_shows_your_own_familys_broadcasts(client, two_families):
     family_a, family_b, account_a, account_b = two_families
     Broadcast.objects.create(family=family_b, text="Family B's news", created_by=account_b)
-    _login_as(client, account_a, family_a)
+    login_as(client, account_a, family_a)
 
     resp = client.get("/broadcasts/")
 
@@ -447,8 +432,8 @@ def test_broadcast_list_only_shows_your_own_familys_broadcasts(client, two_famil
 
 
 def test_broadcast_list_splits_scheduled_and_sent(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
     scheduled = Broadcast.objects.create(
         family=family,
         text="Not yet",
@@ -467,8 +452,8 @@ def test_broadcast_list_orders_scheduled_soonest_first(client, family):
     # The opposite of Broadcast.Meta's own "-send_at" ordering - a
     # scheduled list reads naturally as "what's coming up next", not
     # newest-created-first.
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
     later = Broadcast.objects.create(
         family=family, text="Later", created_by=owner, send_at=timezone.now() + dt.timedelta(days=5)
     )
@@ -482,8 +467,8 @@ def test_broadcast_list_orders_scheduled_soonest_first(client, family):
 
 
 def test_broadcast_list_orders_sent_most_recent_first(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
     older = Broadcast.objects.create(
         family=family,
         text="Older",
@@ -505,8 +490,8 @@ def test_broadcast_list_orders_sent_most_recent_first(client, family):
 
 
 def test_subscriptions_page_lists_every_family_event_type(client, family, birthday_event_type):
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
 
     resp = client.get("/notifications/")
 
@@ -519,8 +504,8 @@ def test_subscriptions_page_lists_every_family_event_type(client, family, birthd
 
 
 def test_subscriptions_page_reflects_a_whole_type_override(client, family, birthday_event_type):
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
     NotificationPreference.objects.create(
         account=owner, event_type=birthday_event_type, channel="email", state="muted"
     )
@@ -534,8 +519,8 @@ def test_subscriptions_page_reflects_a_whole_type_override(client, family, birth
 
 
 def test_subscriptions_page_lists_a_person_specific_override(client, family, birthday_event_type):
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
     person = Person.objects.create(family=family, first_name_en="Test", last_name_en="Person")
     NotificationPreference.objects.create(
         account=owner, event_type=birthday_event_type, person=person, channel="email", state="muted"
@@ -549,8 +534,8 @@ def test_subscriptions_page_lists_a_person_specific_override(client, family, bir
 
 
 def test_update_event_type_preference_sets_a_whole_type_override(client, family, birthday_event_type):
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
 
     resp = client.post(
         "/notifications/event-type/",
@@ -569,8 +554,8 @@ def test_update_event_type_preference_sets_a_whole_type_override(client, family,
 
 
 def test_update_event_type_preference_reset_removes_the_override(client, family, birthday_event_type):
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
     NotificationPreference.objects.create(
         account=owner, event_type=birthday_event_type, channel="email", state="muted"
     )
@@ -587,8 +572,8 @@ def test_update_event_type_preference_reset_removes_the_override(client, family,
 
 
 def test_update_event_type_preference_rejects_an_invalid_state(client, family, birthday_event_type):
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
 
     resp = client.post(
         "/notifications/event-type/",
@@ -603,7 +588,7 @@ def test_update_event_type_preference_404s_for_an_event_type_outside_your_family
     other_familys_event_type = EventType.objects.create(
         family=family_b, code="reunion", name="Reunion", anchor="birth"
     )
-    _login_as(client, account_a, family_a)
+    login_as(client, account_a, family_a)
 
     resp = client.post(
         "/notifications/event-type/",
@@ -614,8 +599,8 @@ def test_update_event_type_preference_404s_for_an_event_type_outside_your_family
 
 
 def test_update_event_type_preference_redirects_to_next_when_given(client, family, birthday_event_type):
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
 
     resp = client.post(
         "/notifications/event-type/",
@@ -632,9 +617,9 @@ def test_update_event_type_preference_redirects_to_next_when_given(client, famil
 
 
 def test_broadcast_create_re_renders_the_list_page_with_errors_when_invalid(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
     existing = Broadcast.objects.create(family=family, text="Already scheduled", created_by=owner)
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     resp = client.post("/broadcasts/new/", {"text": "", "send_at": "2030-01-01T10:00"})
 
@@ -657,8 +642,8 @@ def _preview_occurrence(person, code, *, occurrence_date, send_date, shift_reaso
 
 
 def test_occurrence_preview_requires_editor_role(client, family, birthday_event_type):
-    member = _member(family, FamilyMembership.Role.MEMBER)
-    _login_as(client, member, family)
+    member = make_member(family, FamilyMembership.Role.MEMBER)
+    login_as(client, member, family)
     person = Person.objects.create(family=family, first_name_en="Sari", last_name_en="Rokach")
     occurrence = _preview_occurrence(
         person,
@@ -673,8 +658,8 @@ def test_occurrence_preview_requires_editor_role(client, family, birthday_event_
 
 
 def test_occurrence_preview_renders_email_and_sms_for_an_editor(client, family):
-    editor = _member(family, FamilyMembership.Role.EDITOR)
-    _login_as(client, editor, family)
+    editor = make_member(family, FamilyMembership.Role.EDITOR)
+    login_as(client, editor, family)
     person = Person.objects.create(family=family, first_name_en="Sari", last_name_en="Rokach")
     occurrence = _preview_occurrence(
         person,
@@ -691,8 +676,8 @@ def test_occurrence_preview_renders_email_and_sms_for_an_editor(client, family):
 
 
 def test_occurrence_preview_lists_who_is_currently_subscribed(client, family):
-    editor = _member(family, FamilyMembership.Role.EDITOR)
-    _login_as(client, editor, family)
+    editor = make_member(family, FamilyMembership.Role.EDITOR)
+    login_as(client, editor, family)
     person = Person.objects.create(family=family, first_name_en="Sari", last_name_en="Rokach")
     occurrence = _preview_occurrence(
         person,
@@ -738,7 +723,7 @@ def test_occurrence_preview_names_a_recipient_resolved_only_through_the_unions_o
         occurrence_date=timezone.localdate() + dt.timedelta(days=3),
         send_date=timezone.localdate(),
     )
-    _login_as(client, account_b, family_b)
+    login_as(client, account_b, family_b)
 
     resp = client.get(f"/occurrences/{occurrence.uuid}/preview/")
 
@@ -748,8 +733,8 @@ def test_occurrence_preview_names_a_recipient_resolved_only_through_the_unions_o
 
 
 def test_occurrence_preview_shows_nobody_subscribed_when_the_audience_is_empty(client, family):
-    editor = _member(family, FamilyMembership.Role.EDITOR)
-    _login_as(client, editor, family)
+    editor = make_member(family, FamilyMembership.Role.EDITOR)
+    login_as(client, editor, family)
     editor.email_notifications_enabled = False
     editor.save(update_fields=["email_notifications_enabled"])
     person = Person.objects.create(family=family, first_name_en="Sari", last_name_en="Rokach")
@@ -771,8 +756,8 @@ def test_occurrence_preview_shows_a_generic_identifier_not_the_internal_placehol
     # at send time - see notifications.tasks._personalize), so there's no
     # single real one to show here - a generic example stands in rather
     # than leaking the internal IDENTIFIER_PLACEHOLDER token onto the page.
-    editor = _member(family, FamilyMembership.Role.EDITOR)
-    _login_as(client, editor, family)
+    editor = make_member(family, FamilyMembership.Role.EDITOR)
+    login_as(client, editor, family)
     person = Person.objects.create(family=family, first_name_en="Sari", last_name_en="Rokach")
     occurrence = _preview_occurrence(
         person,
@@ -790,7 +775,7 @@ def test_occurrence_preview_shows_a_generic_identifier_not_the_internal_placehol
 
 def test_occurrence_preview_404s_for_an_occurrence_in_another_family(client, two_families):
     family_a, family_b, account_a, _account_b = two_families
-    _login_as(client, account_a, family_a)
+    login_as(client, account_a, family_a)
     other_person = Person.objects.create(family=family_b, first_name_en="Other", last_name_en="Family")
     occurrence = _preview_occurrence(
         other_person,
@@ -810,8 +795,8 @@ def test_occurrence_preview_renders_as_of_its_own_send_date_not_today(client, fa
     # rendered right now, which for an occurrence computed weeks ahead
     # would otherwise be the far-future date fallback instead of the
     # near-term "is on <weekday>"/"is today" wording it'll really carry.
-    editor = _member(family, FamilyMembership.Role.EDITOR)
-    _login_as(client, editor, family)
+    editor = make_member(family, FamilyMembership.Role.EDITOR)
+    login_as(client, editor, family)
     person = Person.objects.create(family=family, first_name_en="Sari", last_name_en="Rokach")
     # occurrence_date is 10 days out from real "today" (well past
     # weekday_naturalday's own week-out cutoff), but send_date - what
@@ -843,8 +828,8 @@ def test_occurrence_preview_always_shows_both_stamps(client, family):
     # Upcoming itself shows nothing about send-date reasoning at all
     # now, so this page no longer hides the second stamp just because
     # there's nothing to explain this time.
-    editor = _member(family, FamilyMembership.Role.EDITOR)
-    _login_as(client, editor, family)
+    editor = make_member(family, FamilyMembership.Role.EDITOR)
+    login_as(client, editor, family)
     person = Person.objects.create(family=family, first_name_en="Sari", last_name_en="Rokach")
     same_date = timezone.localdate() + dt.timedelta(days=3)
     occurrence = _preview_occurrence(
@@ -866,8 +851,8 @@ def test_occurrence_preview_names_the_shabbat_yom_tov_shift(client, family):
     # calendar math directly. Yahrzeit (notify_days_before=0), not
     # Birthday - isolates the shift-only wording from the lead-time
     # clause covered by the combined test below.
-    editor = _member(family, FamilyMembership.Role.EDITOR)
-    _login_as(client, editor, family)
+    editor = make_member(family, FamilyMembership.Role.EDITOR)
+    login_as(client, editor, family)
     person = Person.objects.create(family=family, first_name_en="Sari", last_name_en="Rokach")
     occurrence = _preview_occurrence(
         person,
@@ -890,8 +875,8 @@ def test_occurrence_preview_shows_a_lead_time_note_with_no_shift(client, family)
     # occurrence_date on its own, with no Shabbos/Yom Tov involved - the
     # lead-time clause explains that gap on its own; no shift-specific
     # wording applies since there was no shift.
-    editor = _member(family, FamilyMembership.Role.EDITOR)
-    _login_as(client, editor, family)
+    editor = make_member(family, FamilyMembership.Role.EDITOR)
+    login_as(client, editor, family)
     person_a = Person.objects.create(family=family, first_name_en="Sari", last_name_en="Rokach")
     person_b = Person.objects.create(family=family, first_name_en="Moshe", last_name_en="Rokach")
     union = Union.objects.create(person_a=person_a, person_b=person_b)
@@ -921,8 +906,8 @@ def test_occurrence_preview_combines_lead_time_and_shift_reasons(client, family)
     # gap back to occurrence_date, since most of that gap is actually
     # the lead time, not the shift. Found for real via Sprintse
     # Bernstein's own upcoming wedding.
-    editor = _member(family, FamilyMembership.Role.EDITOR)
-    _login_as(client, editor, family)
+    editor = make_member(family, FamilyMembership.Role.EDITOR)
+    login_as(client, editor, family)
     person_a = Person.objects.create(family=family, first_name_en="Sari", last_name_en="Rokach")
     person_b = Person.objects.create(family=family, first_name_en="Moshe", last_name_en="Rokach")
     union = Union.objects.create(person_a=person_a, person_b=person_b)
@@ -950,8 +935,8 @@ def test_occurrence_preview_does_not_query_parents_per_request(client, family):
     # models.OccurrenceManager.with_related) - without it, parents_label
     # (rendered for the subject and both parents) costs extra un-batched
     # Person queries per parent.
-    editor = _member(family, FamilyMembership.Role.EDITOR)
-    _login_as(client, editor, family)
+    editor = make_member(family, FamilyMembership.Role.EDITOR)
+    login_as(client, editor, family)
 
     childless = Person.objects.create(family=family, first_name_en="Solo", last_name_en="Person")
     childless_occurrence = _preview_occurrence(
@@ -983,8 +968,8 @@ def test_occurrence_preview_does_not_query_parents_per_request(client, family):
 
 def test_occurrence_preview_does_not_query_recipients_per_recipient(client, family):
     # Regression guard for _preview_recipients's own batched name lookup.
-    editor = _member(family, FamilyMembership.Role.EDITOR)
-    _login_as(client, editor, family)
+    editor = make_member(family, FamilyMembership.Role.EDITOR)
+    login_as(client, editor, family)
     person = Person.objects.create(family=family, first_name_en="Sari", last_name_en="Rokach")
     occurrence = _preview_occurrence(
         person,

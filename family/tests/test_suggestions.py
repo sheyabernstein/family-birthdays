@@ -5,6 +5,7 @@ from accounts.models import Account
 from family.history import person_history
 from family.models import Person, Suggestion, Union
 from tenants.models import FamilyMembership
+from tenants.tests.helpers import login_as
 
 pytestmark = pytest.mark.django_db
 
@@ -22,16 +23,9 @@ def _member(family, role):
     return account
 
 
-def _login_as(client, account, family):
-    client.force_login(account)
-    session = client.session
-    session["family_id"] = family.id
-    session.save()
-
-
 def test_member_can_suggest_an_edit_for_a_visible_person(client, family):
     member = _member(family, FamilyMembership.Role.MEMBER)
-    _login_as(client, member, family)
+    login_as(client, member, family)
     target = Person.objects.create(
         family=family,
         first_name_he="Original",
@@ -57,7 +51,7 @@ def test_member_can_suggest_an_edit_for_a_visible_person(client, family):
 
 def test_member_cannot_suggest_an_edit_for_an_invisible_person(client, family):
     member = _member(family, FamilyMembership.Role.MEMBER)
-    _login_as(client, member, family)
+    login_as(client, member, family)
     target = Person.objects.create(family=family, first_name_he="Hidden", visibility=Person.Visibility.NOBODY)
 
     resp = client.get(f"/suggestions/person/new/?person={target.uuid}")
@@ -84,7 +78,7 @@ def test_review_queue_edit_link_prefills_the_real_edit_form_and_applying_it_clos
         proposed_changes={"first_name_he": "Target", "nickname": "Approved Nickname"},
     )
 
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     # The reviewer opens the real edit page, prefilled from the suggestion.
     resp = client.get(f"/people/{target.uuid}/edit/?suggestion={suggestion.uuid}")
@@ -134,7 +128,7 @@ def test_applying_a_person_add_suggestion_creates_a_new_person(client, family):
         proposed_changes={"first_name_he": "חדש", "first_name_en": "New", "gender": "M"},
     )
 
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
     resp = client.get(f"/people/new/?suggestion={suggestion.uuid}")
     assert resp.context["form"].initial.get("first_name_en") == "New"
 
@@ -177,7 +171,7 @@ def test_combined_person_and_union_suggestion_is_a_two_step_flow(client, family)
         link_union_changes={"status": Union.Status.MARRIED},
     )
 
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     # Step 1: create the person.
     resp = client.post(
@@ -233,7 +227,7 @@ def test_combined_person_and_father_link_suggestion_is_a_two_step_flow(client, f
         link_with=child,
     )
 
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     resp = client.post(
         f"/people/new/?suggestion={suggestion.uuid}",
@@ -305,7 +299,7 @@ def test_combined_person_and_father_link_suggestion_works_for_a_cross_family_lin
         link_with=in_law,
     )
 
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     resp = client.post(
         f"/people/new/?suggestion={suggestion.uuid}",
@@ -370,13 +364,13 @@ def test_cannot_reject_or_withdraw_a_suggestion_once_its_person_has_already_been
         resulting_person=resulting_person,
     )
 
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
     resp = client.post(f"/suggestions/{suggestion.uuid}/reject/", {"reviewer_note": "whoops"})
     assert resp.status_code == 302
     suggestion.refresh_from_db()
     assert suggestion.status == Suggestion.Status.PENDING
 
-    _login_as(client, member, family)
+    login_as(client, member, family)
     resp = client.post(f"/suggestions/{suggestion.uuid}/withdraw/")
     assert resp.status_code == 302
     assert Suggestion.objects.filter(pk=suggestion.pk).exists()
@@ -394,7 +388,7 @@ def test_a_suggestion_from_another_family_404s_when_applied(client, family, two_
         proposed_changes={"first_name_he": "Target", "nickname": "Whatever"},
     )
 
-    _login_as(client, other_owner, two_families[0])
+    login_as(client, other_owner, two_families[0])
     resp = client.get(f"/people/{target.uuid}/edit/?suggestion={suggestion.uuid}")
     assert resp.status_code == 404
 
@@ -411,7 +405,7 @@ def test_rejecting_a_suggestion_sets_status_and_reviewer_note(client, family):
         proposed_changes={"first_name_he": "Target", "nickname": "Whatever"},
     )
 
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
     resp = client.post(f"/suggestions/{suggestion.uuid}/reject/", {"reviewer_note": "Not accurate"})
     assert resp.status_code == 302
 
@@ -433,12 +427,12 @@ def test_submitter_can_withdraw_their_own_pending_suggestion_but_not_someone_els
         proposed_changes={"first_name_he": "Target", "nickname": "Whatever"},
     )
 
-    _login_as(client, other_member, family)
+    login_as(client, other_member, family)
     resp = client.post(f"/suggestions/{suggestion.uuid}/withdraw/")
     assert resp.status_code == 302
     assert Suggestion.objects.filter(pk=suggestion.pk).exists()
 
-    _login_as(client, member, family)
+    login_as(client, member, family)
     resp = client.post(f"/suggestions/{suggestion.uuid}/withdraw/")
     assert resp.status_code == 302
     assert not Suggestion.objects.filter(pk=suggestion.pk).exists()
@@ -456,13 +450,13 @@ def test_suggestions_page_shows_the_review_queue_only_to_editors(client, family)
         proposed_changes={"first_name_he": "Target", "nickname": "Whatever"},
     )
 
-    _login_as(client, member, family)
+    login_as(client, member, family)
     resp = client.get("/suggestions/")
     assert resp.status_code == 200
     assert "review_queue" not in resp.context
     assert len(resp.context["my_suggestions"]) == 1
 
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
     resp = client.get("/suggestions/")
     assert resp.status_code == 200
     assert len(resp.context["review_queue"]) == 1
@@ -481,7 +475,7 @@ def test_review_queue_shows_the_diff_of_an_edit_not_the_raw_form(client, family)
         target_person=target,
         proposed_changes={"first_name_he": "אברהם", "first_name_en": "Avrumi", "nickname": "Avi"},
     )
-    _login_as(client, editor, family)
+    login_as(client, editor, family)
 
     html = client.get("/suggestions/").content.decode()
 
@@ -497,7 +491,7 @@ def test_review_queue_shows_the_diff_of_an_edit_not_the_raw_form(client, family)
 
 def test_person_suggestion_form_wires_up_hebrew_autofill_and_mismatch_warning(client, family):
     member = _member(family, FamilyMembership.Role.MEMBER)
-    _login_as(client, member, family)
+    login_as(client, member, family)
 
     html = client.get("/suggestions/person/new/").content.decode()
 
@@ -513,7 +507,7 @@ def test_person_suggestion_form_wires_up_hebrew_autofill_and_mismatch_warning(cl
 def test_person_suggestion_form_wires_up_autofill_for_a_proposed_marriage(client, family):
     member = _member(family, FamilyMembership.Role.MEMBER)
     existing = Person.objects.create(family=family, first_name_he="Existing")
-    _login_as(client, member, family)
+    login_as(client, member, family)
 
     html = client.get(f"/suggestions/person/new/?link_kind=spouse&link_with={existing.uuid}").content.decode()
 
@@ -526,7 +520,7 @@ def test_union_suggestion_form_wires_up_hebrew_autofill(client, family):
     anchor = Person.objects.create(
         family=family, first_name_he="Anchor", visibility=Person.Visibility.EVERYONE
     )
-    _login_as(client, member, family)
+    login_as(client, member, family)
 
     html = client.get(f"/suggestions/union/new/?anchor={anchor.uuid}").content.decode()
 
@@ -545,7 +539,7 @@ def test_review_queue_says_an_empty_new_suggestion_proposes_nothing(client, fami
         target_model=Suggestion.TargetModel.PERSON,
         proposed_changes={"first_name_he": "", "nickname": ""},
     )
-    _login_as(client, editor, family)
+    login_as(client, editor, family)
 
     html = client.get("/suggestions/").content.decode()
 

@@ -3,7 +3,7 @@ import pytest
 from family.models import Person
 from notifications import helpers
 from notifications.helpers import SMS_CHAR_BUDGET, channel_rows, html_to_plain_text, truncate_for_sms
-from notifications.tests.conftest import member
+from notifications.tests.helpers import member
 
 
 def test_strips_a_style_blocks_contents_not_just_its_tags():

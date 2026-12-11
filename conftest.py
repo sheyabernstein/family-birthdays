@@ -1,6 +1,6 @@
 """Fixtures shared across more than one app's tests. Anything used by
-only one test module lives in that module; anything shared within a
-single app's tests lives in that app's tests/conftest.py - see AGENTS.md's
+only one test module lives in that module; anything shared within one
+directory's tests lives in that directory's conftest.py - see AGENTS.md's
 "Test layout" section."""
 
 import pytest

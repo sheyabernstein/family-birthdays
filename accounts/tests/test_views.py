@@ -13,26 +13,14 @@ from accounts.models import Account
 from family.models import Person
 from notifications.enums import ChannelEnum
 from tenants.models import Family, FamilyMembership
+from tenants.tests.helpers import login_as, make_member
 
 pytestmark = pytest.mark.django_db
 
 
-def _member(family, role):
-    account = Account.objects.create_user(email=f"{role}@example.com")
-    FamilyMembership.objects.create(account=account, family=family, role=role)
-    return account
-
-
-def _login_as(client, account, family):
-    client.force_login(account)
-    session = client.session
-    session["family_id"] = family.id
-    session.save()
-
-
 def test_account_can_update_their_own_contact_info(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
 
     resp = client.post(
         "/notifications/settings/",
@@ -51,8 +39,8 @@ def test_account_can_update_their_own_contact_info(client, family):
 
 
 def test_account_settings_unchecking_a_channel_turns_it_off(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
 
     resp = client.post("/notifications/settings/", {"email": "owner@example.com"})
 
@@ -64,8 +52,8 @@ def test_account_settings_unchecking_a_channel_turns_it_off(client, family):
 
 def test_account_settings_rejects_an_email_already_used_by_another_account(client, family):
     Account.objects.create_user(email="taken@example.com")
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
 
     resp = client.post("/notifications/settings/", {"email": "taken@example.com"})
 
@@ -75,8 +63,8 @@ def test_account_settings_rejects_an_email_already_used_by_another_account(clien
 
 
 def test_account_settings_rejects_clearing_both_email_and_phone(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
 
     resp = client.post("/notifications/settings/", {})
 
@@ -272,7 +260,7 @@ def test_request_magic_link_bounds_the_fallback_membership_query(client):
 def test_request_magic_link_email_uses_the_familys_own_base_url_when_set(client, family):
     family.base_url = "https://family.example.com"
     family.save(update_fields=["base_url"])
-    owner = _member(family, FamilyMembership.Role.OWNER)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
 
     client.post(reverse("accounts:request_link"), {"identifier": owner.email})
 
@@ -693,8 +681,8 @@ def test_verify_code_redirects_to_the_accounts_own_person_in_the_tree(client):
 
 
 def test_logout_logs_out_the_current_user(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
 
     resp = client.post(reverse("accounts:logout"))
 
@@ -719,8 +707,8 @@ def test_validate_email_requires_login(client):
 
 
 def test_validate_email_rejects_a_blank_address(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
 
     resp = client.post(reverse("accounts:validate_email"), {"address": "  "})
 
@@ -728,8 +716,8 @@ def test_validate_email_rejects_a_blank_address(client, family):
 
 
 def test_validate_email_returns_the_helpers_result_as_json(client, family, monkeypatch):
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
     monkeypatch.setattr(
         "accounts.views.validate_email_address",
         lambda address: EmailValidationResult(

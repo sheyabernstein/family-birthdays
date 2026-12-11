@@ -6,7 +6,7 @@ from opentelemetry.util.http import parse_excluded_urls
 
 from config.observability import metrics
 from config.observability.django_middleware import EXCLUDED_URLS_PATTERN, UNMATCHED, ObservabilityMiddleware
-from config.tests.conftest import sample_value
+from config.tests.observability.helpers import sample_value
 
 
 def _middleware(get_response):

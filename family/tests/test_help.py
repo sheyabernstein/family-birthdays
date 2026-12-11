@@ -2,21 +2,9 @@ import pytest
 
 from accounts.models import Account
 from tenants.models import Family, FamilyMembership
+from tenants.tests.helpers import login_as, make_member
 
 pytestmark = pytest.mark.django_db
-
-
-def _member(family, role):
-    account = Account.objects.create_user(email=f"{role}@example.com")
-    FamilyMembership.objects.create(account=account, family=family, role=role)
-    return account
-
-
-def _login_as(client, account, family):
-    client.force_login(account)
-    session = client.session
-    session["family_id"] = family.id
-    session.save()
 
 
 @pytest.mark.parametrize(
@@ -34,8 +22,8 @@ def _login_as(client, account, family):
 )
 def test_help_page_gates_owner_editor_section_by_role(client, role, owner_editor_section_shown):
     family = Family.objects.create(name="Test Family")
-    account = _member(family, role)
-    _login_as(client, account, family)
+    account = make_member(family, role)
+    login_as(client, account, family)
 
     resp = client.get("/help/")
 
@@ -54,8 +42,8 @@ def test_help_page_gates_owner_editor_section_by_role(client, role, owner_editor
 )
 def test_help_page_shows_the_viewers_own_role_to_everyone(client, role):
     family = Family.objects.create(name="Test Family")
-    account = _member(family, role)
-    _login_as(client, account, family)
+    account = make_member(family, role)
+    login_as(client, account, family)
 
     resp = client.get("/help/")
 
@@ -79,8 +67,8 @@ def test_help_page_shows_the_family_reach_section_to_everyone(client, role):
     # Immediate/direct family come up on My Notifications, a page every
     # role uses - the canonical definition isn't owner/editor-gated.
     family = Family.objects.create(name="Test Family")
-    account = _member(family, role)
-    _login_as(client, account, family)
+    account = make_member(family, role)
+    login_as(client, account, family)
 
     resp = client.get("/help/")
 
@@ -104,8 +92,8 @@ def test_help_page_family_reach_section_hides_the_visibility_only_bullet_from_me
     client, role, nobody_bullet_shown
 ):
     family = Family.objects.create(name="Test Family")
-    account = _member(family, role)
-    _login_as(client, account, family)
+    account = make_member(family, role)
+    login_as(client, account, family)
 
     resp = client.get("/help/")
 
