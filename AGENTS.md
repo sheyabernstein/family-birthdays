@@ -465,3 +465,11 @@ open for a human. That bot merge is the one exception to "never merge a PR
 on your own" above - that rule is for agents. Compose files are deliberately
 not managed, and the Dockerfile's base image carries a pinned `@sha256:`
 digest Renovate keeps fresh.
+
+`pyproject.toml` dependencies carry a floor only, no `<next-major` ceiling:
+`poetry.lock` is what pins exact versions, and Renovate opens every major as
+its own PR that never auto-merges, so a ceiling would just be a second gate
+that has to be widened by hand first. `poetry add foo` writes a ceiling by
+default (`>=1.0,<2.0`), so add with an explicit floor instead
+(`poetry add "foo>=1.0"`). `requires-python` keeps its `<4.0`, which Poetry's
+solver wants.
