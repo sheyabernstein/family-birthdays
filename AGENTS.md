@@ -429,9 +429,10 @@ up against that specific tool's name.
 ## Git workflow
 
 Every change goes through a feature branch and a pull request into
-`main` - never a direct commit to `main`. `main` is what CI treats as
-deployable (`publish` in `.github/workflows/ci.yml` builds and pushes an
-image on every push to it), so it stays green by construction: nothing
+`main` - never a direct commit to `main`. `main` is what gets tagged for a
+release (`publish` in `.github/workflows/ci.yml` builds and pushes an image
+only for a pushed tag; a push to `main` just runs `build` to keep the
+cache warm), so it stays green by construction: nothing
 lands there that hasn't gone through `lint`/`test` on its own branch
 first.
 
