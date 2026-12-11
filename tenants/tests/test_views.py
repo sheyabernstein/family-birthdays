@@ -4,11 +4,11 @@ import pytest
 from django.contrib.auth.models import Permission
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
-from django.utils import timezone
 
 from accounts.models import Account
 from family.models import Person
 from tenants.models import Family, FamilyMembership
+from tenants.tests.helpers import login_as
 
 pytestmark = pytest.mark.django_db
 
@@ -142,22 +142,12 @@ def _member(family, role):
     return account
 
 
-def _login_as(client, account, family):
-    client.force_login(account)
-    session = client.session
-    session["family_id"] = family.id
-    session.save()
-    # Already "recently seen" - keeps the capture below from picking up
-    # TrackLastSeenMiddleware's own one-time update (see that class's docstring).
-    Account.objects.filter(pk=account.pk).update(last_seen_at=timezone.now())
-
-
 def test_family_settings_shows_the_editable_form_to_a_site_admin(client, family):
     owner = _member(family, FamilyMembership.Role.OWNER)
     owner.user_permissions.add(
         Permission.objects.get(codename="change_family", content_type__app_label="tenants")
     )
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     resp = client.get("/family/settings/")
 
@@ -170,7 +160,7 @@ def test_family_settings_warns_when_both_email_and_sms_sending_are_disabled(clie
     family.sms_sending_enabled = False
     family.save(update_fields=["email_sending_enabled", "sms_sending_enabled"])
     owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     resp = client.get("/family/settings/")
 
@@ -181,7 +171,7 @@ def test_family_settings_warns_when_only_sms_sending_is_disabled(client, family)
     family.sms_sending_enabled = False
     family.save(update_fields=["sms_sending_enabled"])
     owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     resp = client.get("/family/settings/")
 
@@ -192,7 +182,7 @@ def test_family_settings_warns_when_only_sms_sending_is_disabled(client, family)
 def test_family_settings_shows_no_warning_when_sending_is_enabled(client, family):
     # The `family` fixture defaults both to True - see its own comment.
     owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     resp = client.get("/family/settings/")
 
@@ -206,7 +196,7 @@ def test_family_settings_shows_read_only_values_without_the_change_family_permis
     family.reply_to_email = "reply@example.com"
     family.save(update_fields=["reply_to_email"])
     member = _member(family, role)
-    _login_as(client, member, family)
+    login_as(client, member, family)
 
     resp = client.get("/family/settings/")
 
@@ -217,7 +207,7 @@ def test_family_settings_shows_read_only_values_without_the_change_family_permis
 
 def test_family_settings_rejects_viewing_from_a_plain_member(client, family):
     member = _member(family, FamilyMembership.Role.MEMBER)
-    _login_as(client, member, family)
+    login_as(client, member, family)
 
     resp = client.get("/family/settings/")
 
@@ -229,7 +219,7 @@ def test_family_settings_lets_a_site_admin_update_sender_branding(client, family
     owner.user_permissions.add(
         Permission.objects.get(codename="change_family", content_type__app_label="tenants")
     )
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     resp = client.post("/family/settings/", {"reply_to_email": "reply@example.com"})
 
@@ -243,7 +233,7 @@ def test_family_settings_shows_the_linked_persons_name_and_links_to_them(client,
     person = Person.objects.create(
         family=family, first_name_en="Robert", last_name_en="Smith", nickname="Bobby", account=owner
     )
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     resp = client.get("/family/settings/")
 
@@ -260,7 +250,7 @@ def test_family_settings_does_not_link_a_person_from_a_different_family(client, 
     person = Person.objects.create(
         family=other_family, first_name_en="Robert", last_name_en="Smith", account=owner
     )
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     resp = client.get("/family/settings/")
 
@@ -278,7 +268,7 @@ def test_family_settings_links_to_the_right_person_when_the_account_has_one_in_e
     here = Person.objects.create(
         family=family, first_name_en="Robert", last_name_en="Smith", nickname="Bobby", account=owner
     )
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     resp = client.get("/family/settings/")
 
@@ -292,7 +282,7 @@ def test_family_settings_orders_members_by_name_like_the_people_list(client, fam
     # sort the same way, not in whatever order the DB happens to return
     # (found for real once local dev had more than a handful of members).
     owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
     for first_name, last_name in [("Charlie", "Zebra"), ("Alice", "Apple"), ("Bob", "Mango")]:
         account = Account.objects.create_user(email=f"{first_name.lower()}@example.com")
         FamilyMembership.objects.create(account=account, family=family, role=FamilyMembership.Role.MEMBER)
@@ -318,7 +308,7 @@ def test_family_settings_does_not_duplicate_a_member_whose_account_has_a_person_
     owner = _member(family, FamilyMembership.Role.OWNER)
     Person.objects.create(family=other_family, first_name_en="Robert", last_name_en="Smith", account=owner)
     Person.objects.create(family=family, first_name_en="Robert", last_name_en="Smith", account=owner)
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     resp = client.get("/family/settings/")
 
@@ -333,7 +323,7 @@ def test_family_settings_includes_a_member_with_no_person_record_in_this_family(
     owner = _member(family, FamilyMembership.Role.OWNER)
     bare_account = Account.objects.create_user(email="no-person@example.com")
     FamilyMembership.objects.create(account=bare_account, family=family, role=FamilyMembership.Role.MEMBER)
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     resp = client.get("/family/settings/")
 
@@ -346,7 +336,7 @@ def test_family_settings_shows_last_seen_not_last_login(client, family):
     owner = _member(family, FamilyMembership.Role.OWNER)
     never_seen = Account.objects.create_user(email="never-seen@example.com")
     FamilyMembership.objects.create(account=never_seen, family=family, role=FamilyMembership.Role.MEMBER)
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     resp = client.get("/family/settings/")
 
@@ -369,7 +359,7 @@ def test_family_settings_member_list_query_count_does_not_scale_with_member_coun
     owner = _member(family, FamilyMembership.Role.OWNER)
     for i in range(5):
         _member_with_person(family, i)
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     with CaptureQueriesContext(connection) as few:
         client.get("/family/settings/")
@@ -390,7 +380,7 @@ def test_family_settings_member_list_query_count_does_not_scale_with_member_coun
 )
 def test_family_settings_rejects_updates_without_the_change_family_permission(role, client, family):
     member = _member(family=family, role=role)
-    _login_as(client, member, family)
+    login_as(client, member, family)
 
     resp = client.post("/family/settings/", {"reply_to_email": "hijacked@example.com"})
 
@@ -402,7 +392,7 @@ def test_family_settings_rejects_updates_without_the_change_family_permission(ro
 def test_family_settings_lets_an_owner_set_the_tree_root(client, family):
     owner = _member(family, FamilyMembership.Role.OWNER)
     root = Person.objects.create(family=family, first_name_en="Root", last_name_en="Rokach")
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     resp = client.post("/family/settings/", {"form_name": "tree_root", "tree_root": root.id})
 
@@ -414,7 +404,7 @@ def test_family_settings_lets_an_owner_set_the_tree_root(client, family):
 def test_family_settings_rejects_setting_the_tree_root_from_an_editor(client, family):
     editor = _member(family, FamilyMembership.Role.EDITOR)
     root = Person.objects.create(family=family, first_name_en="Root", last_name_en="Rokach")
-    _login_as(client, editor, family)
+    login_as(client, editor, family)
 
     resp = client.post("/family/settings/", {"form_name": "tree_root", "tree_root": root.id})
 
@@ -427,7 +417,7 @@ def test_family_settings_shows_the_tree_root_picker_to_an_owner_without_change_f
     # Deliberately narrower gate than sender branding's - an owner with
     # no site-admin grant can still set this (see FamilyTreeRootForm).
     owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     resp = client.get("/family/settings/")
 
@@ -440,7 +430,7 @@ def test_family_settings_shows_the_tree_root_read_only_to_an_editor(client, fami
     root = Person.objects.create(family=family, first_name_en="Root", last_name_en="Rokach")
     family.tree_root = root
     family.save(update_fields=["tree_root"])
-    _login_as(client, editor, family)
+    login_as(client, editor, family)
 
     resp = client.get("/family/settings/")
 

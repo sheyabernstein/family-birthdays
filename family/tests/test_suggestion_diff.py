@@ -8,6 +8,7 @@ from accounts.models import Account
 from family.hebrew import format_hebrew_date
 from family.models import Person, Suggestion, Union
 from family.suggestion_diff import attach_diffs
+from family.tests.helpers import make_person
 
 pytestmark = pytest.mark.django_db
 
@@ -15,11 +16,6 @@ pytestmark = pytest.mark.django_db
 @pytest.fixture
 def submitter(family):
     return Account.objects.create_user(email="submitter@example.com")
-
-
-def _person(family, **kwargs):
-    kwargs.setdefault("first_name_he", "פלוני")
-    return Person.objects.create(family=family, **kwargs)
 
 
 def _edit_suggestion(family, submitter, target, **proposed):
@@ -38,7 +34,7 @@ def _diff(suggestion):
 
 
 def test_diff_of_an_edit_lists_only_the_changed_fields_with_current_and_proposed(family, submitter):
-    target = _person(family, first_name_en="Avrumi", nickname="Old")
+    target = make_person(family, first_name_en="Avrumi", nickname="Old")
     suggestion = _edit_suggestion(family, submitter, target, first_name_en="Avrumi", nickname="Avi")
 
     diff = _diff(suggestion)
@@ -49,16 +45,16 @@ def test_diff_of_an_edit_lists_only_the_changed_fields_with_current_and_proposed
 
 
 def test_diff_treats_none_and_blank_as_the_same_so_they_are_not_a_change(family, submitter):
-    target = _person(family, first_name_en="Avrumi")
+    target = make_person(family, first_name_en="Avrumi")
     suggestion = _edit_suggestion(family, submitter, target, nickname="", dob_gregorian=None, father=None)
 
     assert _diff(suggestion).rows == []
 
 
 def test_diff_shows_a_parent_as_a_picker_label_not_a_pk(family, submitter):
-    old_father = _person(family, first_name_en="Yosef", last_name_en="Bernstein")
-    new_father = _person(family, first_name_en="Yossi", last_name_en="Bernstein")
-    target = _person(family, first_name_en="Avrumi", father=old_father)
+    old_father = make_person(family, first_name_en="Yosef", last_name_en="Bernstein")
+    new_father = make_person(family, first_name_en="Yossi", last_name_en="Bernstein")
+    target = make_person(family, first_name_en="Avrumi", father=old_father)
     suggestion = _edit_suggestion(family, submitter, target, father=new_father.pk)
 
     (row,) = _diff(suggestion).rows
@@ -70,7 +66,7 @@ def test_diff_shows_a_parent_as_a_picker_label_not_a_pk(family, submitter):
 
 
 def test_diff_shows_a_choice_by_its_label(family, submitter):
-    target = _person(family, first_name_en="Avrumi", gender=Person.Gender.MALE)
+    target = make_person(family, first_name_en="Avrumi", gender=Person.Gender.MALE)
     suggestion = _edit_suggestion(family, submitter, target, gender=Person.Gender.FEMALE)
 
     (row,) = _diff(suggestion).rows
@@ -81,7 +77,7 @@ def test_diff_shows_a_choice_by_its_label(family, submitter):
 def test_diff_shows_a_date_in_a_readable_format(family, submitter):
     import datetime as dt
 
-    target = _person(family, first_name_en="Avrumi", dob_gregorian=dt.date(1950, 1, 3))
+    target = make_person(family, first_name_en="Avrumi", dob_gregorian=dt.date(1950, 1, 3))
     suggestion = _edit_suggestion(family, submitter, target, dob_gregorian="1950-01-04")
 
     (row,) = _diff(suggestion).rows
@@ -90,7 +86,7 @@ def test_diff_shows_a_date_in_a_readable_format(family, submitter):
 
 
 def test_diff_groups_the_hebrew_date_fields_into_one_row(family, submitter):
-    target = _person(
+    target = make_person(
         family,
         first_name_en="Avrumi",
         dob_hebrew_year=5710,
@@ -114,7 +110,7 @@ def test_diff_groups_the_hebrew_date_fields_into_one_row(family, submitter):
 
 
 def test_diff_lists_an_unchanged_hebrew_date_once_among_the_unchanged_fields(family, submitter):
-    target = _person(
+    target = make_person(
         family,
         first_name_en="Avrumi",
         dob_hebrew_year=5710,
@@ -139,7 +135,7 @@ def test_diff_lists_an_unchanged_hebrew_date_once_among_the_unchanged_fields(fam
 
 
 def test_diff_shows_a_partial_hebrew_date_with_what_is_known(family, submitter):
-    target = _person(family, first_name_en="Avrumi")
+    target = make_person(family, first_name_en="Avrumi")
     suggestion = _edit_suggestion(
         family, submitter, target, dob_hebrew_month=Months.TEVET.value, dob_hebrew_day=3
     )
@@ -179,7 +175,7 @@ def test_diff_of_a_new_person_lists_only_the_filled_in_fields(family, submitter)
 
 
 def test_diff_of_a_new_spouse_leads_with_the_relationship_and_the_proposed_union(family, submitter):
-    existing = _person(family, first_name_en="Sarah", last_name_en="Rokach")
+    existing = make_person(family, first_name_en="Sarah", last_name_en="Rokach")
     suggestion = Suggestion.objects.create(
         family=family,
         submitted_by=submitter,
@@ -203,8 +199,8 @@ def test_diff_of_a_new_spouse_leads_with_the_relationship_and_the_proposed_union
 def test_diff_of_a_union_edit_shows_status_and_dates(family, submitter):
     import datetime as dt
 
-    husband = _person(family, first_name_en="Avrumi", gender=Person.Gender.MALE)
-    wife = _person(family, first_name_en="Sarah", gender=Person.Gender.FEMALE)
+    husband = make_person(family, first_name_en="Avrumi", gender=Person.Gender.MALE)
+    wife = make_person(family, first_name_en="Sarah", gender=Person.Gender.FEMALE)
     union = Union.objects.create(
         person_a=husband,
         person_b=wife,
@@ -233,16 +229,16 @@ def test_diff_of_a_union_edit_shows_status_and_dates(family, submitter):
 
 
 def test_attach_diffs_query_count_does_not_scale_with_the_number_of_suggestions(family, submitter):
-    fathers = [_person(family, first_name_en=f"Father{n}") for n in range(4)]
-    targets = [_person(family, first_name_en=f"Kid{n}", father=fathers[n]) for n in range(4)]
+    fathers = [make_person(family, first_name_en=f"Father{n}") for n in range(4)]
+    targets = [make_person(family, first_name_en=f"Kid{n}", father=fathers[n]) for n in range(4)]
     for n, target in enumerate(targets):
         _edit_suggestion(family, submitter, target, father=fathers[(n + 1) % 4].pk)
     # A spouse-link suggestion's "Spouse of" label needs the linked
     # person's own relations hint (spouse/children), which must come
     # from the same batched lookup as everyone else's.
     for n in range(4):
-        linked = _person(family, first_name_en=f"Linked{n}")
-        _person(family, first_name_en=f"LinkedKid{n}", father=linked)
+        linked = make_person(family, first_name_en=f"Linked{n}")
+        make_person(family, first_name_en=f"LinkedKid{n}", father=linked)
         Suggestion.objects.create(
             family=family,
             submitted_by=submitter,

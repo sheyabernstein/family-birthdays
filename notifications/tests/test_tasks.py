@@ -31,7 +31,7 @@ from notifications.tasks import (
     send_due_notifications,
     send_message,
 )
-from notifications.tests.conftest import member as _member
+from notifications.tests.helpers import member as _member
 from tenants.models import Family, FamilyMembership
 
 pytestmark = pytest.mark.django_db

@@ -9,7 +9,7 @@ from config.observability.celery_signals import (
     _on_task_retry,
     _start_times,
 )
-from config.tests.conftest import sample_value
+from config.tests.observability.helpers import sample_value
 
 
 class _DomainError(FamilyBirthdaysError):

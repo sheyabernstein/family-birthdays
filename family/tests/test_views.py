@@ -16,24 +16,9 @@ from family.models import Person, Union
 from notifications.models import Broadcast, EventType, NotificationPreference, Occurrence
 from notifications.tasks import compute_occurrences_for_union
 from tenants.models import Family, FamilyMembership
+from tenants.tests.helpers import login_as, make_member
 
 pytestmark = pytest.mark.django_db
-
-
-def _member(family, role):
-    account = Account.objects.create_user(email=f"{role}@example.com")
-    FamilyMembership.objects.create(account=account, family=family, role=role)
-    return account
-
-
-def _login_as(client, account, family):
-    client.force_login(account)
-    session = client.session
-    session["family_id"] = family.id
-    session.save()
-    # Already "recently seen" - keeps the capture below from picking up
-    # TrackLastSeenMiddleware's own one-time update (see that class's docstring).
-    Account.objects.filter(pk=account.pk).update(last_seen_at=timezone.now())
 
 
 def _export_workbook(client, url):
@@ -46,8 +31,8 @@ def _years_ago(years):
 
 
 def test_owner_can_create_a_person(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
 
     resp = client.post(
         "/people/new/",
@@ -68,8 +53,8 @@ def test_owner_can_create_a_person(client, family):
 
 
 def test_editor_can_create_a_person(client, family):
-    editor = _member(family, FamilyMembership.Role.EDITOR)
-    _login_as(client, editor, family)
+    editor = make_member(family, FamilyMembership.Role.EDITOR)
+    login_as(client, editor, family)
 
     resp = client.post(
         "/people/new/",
@@ -88,8 +73,8 @@ def test_editor_can_create_a_person(client, family):
 
 
 def test_plain_member_cannot_create_a_person(client, family):
-    member = _member(family, FamilyMembership.Role.MEMBER)
-    _login_as(client, member, family)
+    member = make_member(family, FamilyMembership.Role.MEMBER)
+    login_as(client, member, family)
 
     resp = client.get("/people/new/")
 
@@ -109,9 +94,9 @@ def test_plain_member_cannot_create_a_person(client, family):
     ],
 )
 def test_delete_person_permission_by_role(client, family, role, expected_status, person_survives):
-    member = _member(family, role)
+    member = make_member(family, role)
     person = Person.objects.create(family=family, first_name_en="Test", last_name_en="Person")
-    _login_as(client, member, family)
+    login_as(client, member, family)
 
     resp = client.post(f"/people/{person.uuid}/delete/")
 
@@ -133,8 +118,8 @@ def test_delete_person_permission_by_role(client, family, role, expected_status,
 def test_person_endpoints_404_for_a_person_outside_your_family(client, family, url_suffix):
     other_family = Family.objects.create(name="Other Family")
     other_person = Person.objects.create(family=other_family, first_name_en="Not", last_name_en="Yours")
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
 
     resp = client.get(f"/people/{other_person.uuid}/{url_suffix}")
 
@@ -147,8 +132,8 @@ def test_father_choices_are_scoped_to_the_current_family(client, family):
     own_person = Person.objects.create(
         family=family, first_name_en="Inside", last_name_en="Family", gender=Person.Gender.MALE
     )
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
 
     resp = client.get("/people/new/")
 
@@ -161,8 +146,8 @@ def test_person_create_page_query_count_does_not_scale_with_candidates_with_pare
     # picker option) reads person.father/person.mother - a real N+1
     # risk without select_related on the candidate queryset, since this
     # page can show a couple hundred people.
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
 
     def _add_candidates(count):
         for i in range(count):
@@ -188,8 +173,8 @@ def test_father_and_mother_choices_are_filtered_by_gender(client, family):
     woman = Person.objects.create(
         family=family, first_name_en="Woman", last_name_en="Person", gender=Person.Gender.FEMALE
     )
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
 
     resp = client.get("/people/new/")
 
@@ -212,8 +197,8 @@ def test_father_choices_exclude_the_persons_own_descendants(client, family):
     unrelated_man = Person.objects.create(
         family=family, first_name_en="Unrelated", last_name_en="Man", gender=Person.Gender.MALE
     )
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
 
     resp = client.get(f"/people/{grandfather.uuid}/edit/")
 
@@ -232,8 +217,8 @@ def test_father_field_keeps_a_wrong_gender_value_already_on_file(client, family)
     child = Person.objects.create(
         family=family, first_name_en="Child", last_name_en="Rokach", father=mother_stored_as_father
     )
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
 
     resp = client.get(f"/people/{child.uuid}/edit/")
 
@@ -254,8 +239,8 @@ def test_mother_field_keeps_an_already_cyclic_value_on_file(client, family):
     # .update() bypasses Person.clean() entirely - simulating the exact
     # legacy corrupted state a normal .save() would now correctly reject.
     Person.objects.filter(pk=a.pk).update(mother_id=b.pk)
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
 
     resp = client.get(f"/people/{a.uuid}/edit/")
 
@@ -282,7 +267,7 @@ def test_mother_field_does_not_leak_a_cross_family_person_even_when_already_on_f
     # _parent_queryset's fallback exists to keep visible without leaking
     # it beyond this one family.
     Person.objects.filter(pk=a.pk).update(mother_id=other_family_person.pk)
-    _login_as(client, account_a, family_a)
+    login_as(client, account_a, family_a)
 
     resp = client.get(f"/people/{a.uuid}/edit/")
 
@@ -298,8 +283,8 @@ def test_edit_form_rejects_resaving_an_already_cyclic_mother_value(client, famil
     a = Person.objects.create(family=family, first_name_en="A", last_name_en="Person")
     b = Person.objects.create(family=family, first_name_en="B", last_name_en="Person", mother=a)
     Person.objects.filter(pk=a.pk).update(mother_id=b.pk)
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
 
     resp = client.post(
         f"/people/{a.uuid}/edit/",
@@ -330,9 +315,9 @@ def test_edit_form_rejects_resaving_an_already_cyclic_mother_value(client, famil
     ],
 )
 def test_person_detail_history_visibility_by_role(client, family, role, history_visible):
-    member = _member(family, role)
+    member = make_member(family, role)
     person = Person.objects.create(family=family, first_name_en="Test", last_name_en="Person")
-    _login_as(client, member, family)
+    login_as(client, member, family)
 
     resp = client.get(f"/people/{person.uuid}/")
 
@@ -340,7 +325,7 @@ def test_person_detail_history_visibility_by_role(client, family, role, history_
 
 
 def test_person_detail_hides_birth_year_from_a_plain_member(client, family):
-    member = _member(family, FamilyMembership.Role.MEMBER)
+    member = make_member(family, FamilyMembership.Role.MEMBER)
     person = Person.objects.create(
         family=family,
         first_name_en="Test",
@@ -350,7 +335,7 @@ def test_person_detail_hides_birth_year_from_a_plain_member(client, family):
         dob_hebrew_month=6,
         dob_hebrew_day=7,
     )
-    _login_as(client, member, family)
+    login_as(client, member, family)
 
     resp = client.get(f"/people/{person.uuid}/")
 
@@ -365,11 +350,11 @@ def test_person_detail_hides_birth_year_from_a_plain_member(client, family):
 
 
 def test_person_detail_shows_birth_year_to_an_editor(client, family):
-    editor = _member(family, FamilyMembership.Role.EDITOR)
+    editor = make_member(family, FamilyMembership.Role.EDITOR)
     person = Person.objects.create(
         family=family, first_name_en="Test", last_name_en="Person", dob_gregorian=dt.date(1990, 3, 4)
     )
-    _login_as(client, editor, family)
+    login_as(client, editor, family)
 
     resp = client.get(f"/people/{person.uuid}/")
 
@@ -387,7 +372,7 @@ def test_person_detail_shows_birth_year_to_a_member_viewing_their_own_record(cli
         account=account,
         dob_gregorian=dt.date(1990, 3, 4),
     )
-    _login_as(client, account, family)
+    login_as(client, account, family)
 
     resp = client.get(f"/people/{person.uuid}/")
 
@@ -396,9 +381,9 @@ def test_person_detail_shows_birth_year_to_a_member_viewing_their_own_record(cli
 
 
 def test_person_detail_offers_add_father_mother_child_links_to_an_editor(client, family):
-    editor = _member(family, FamilyMembership.Role.EDITOR)
+    editor = make_member(family, FamilyMembership.Role.EDITOR)
     person = Person.objects.create(family=family, first_name_en="Test", last_name_en="Person")
-    _login_as(client, editor, family)
+    login_as(client, editor, family)
 
     resp = client.get(f"/people/{person.uuid}/")
 
@@ -409,7 +394,7 @@ def test_person_detail_offers_add_father_mother_child_links_to_an_editor(client,
 
 
 def test_person_detail_add_child_prefills_the_recorded_spouse_as_the_other_parent(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
     husband = Person.objects.create(
         family=family, first_name_en="Shimon", last_name_en="Test", gender=Person.Gender.MALE
     )
@@ -417,7 +402,7 @@ def test_person_detail_add_child_prefills_the_recorded_spouse_as_the_other_paren
         family=family, first_name_en="Rivka", last_name_en="Test", gender=Person.Gender.FEMALE
     )
     Union.objects.create(person_a=husband, person_b=wife, status=Union.Status.MARRIED)
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     resp = client.get(f"/people/{husband.uuid}/")
 
@@ -427,10 +412,10 @@ def test_person_detail_add_child_prefills_the_recorded_spouse_as_the_other_paren
 
 
 def test_person_detail_omits_add_father_url_once_a_father_is_recorded(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
     father = Person.objects.create(family=family, first_name_en="Dad", last_name_en="Test")
     person = Person.objects.create(family=family, first_name_en="Test", last_name_en="Person", father=father)
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     resp = client.get(f"/people/{person.uuid}/")
 
@@ -439,9 +424,9 @@ def test_person_detail_omits_add_father_url_once_a_father_is_recorded(client, fa
 
 
 def test_person_detail_hides_add_relative_links_from_a_plain_member(client, family):
-    member = _member(family, FamilyMembership.Role.MEMBER)
+    member = make_member(family, FamilyMembership.Role.MEMBER)
     person = Person.objects.create(family=family, first_name_en="Test", last_name_en="Person")
-    _login_as(client, member, family)
+    login_as(client, member, family)
 
     resp = client.get(f"/people/{person.uuid}/")
 
@@ -455,7 +440,7 @@ def test_person_detail_hides_add_relative_links_for_an_in_law_outside_your_own_f
     person_b = Person.objects.create(family=family_b, first_name_en="In", last_name_en="Law")
     spouse_a = Person.objects.create(family=family_a, first_name_en="My", last_name_en="Relative")
     Union.objects.create(person_a=spouse_a, person_b=person_b, status=Union.Status.MARRIED)
-    _login_as(client, account_a, family_a)
+    login_as(client, account_a, family_a)
 
     resp = client.get(f"/people/{person_b.uuid}/")
 
@@ -482,8 +467,8 @@ def test_person_detail_hides_add_relative_links_for_an_in_law_outside_your_own_f
 def test_bar_or_bat_mitzvah_toggle_visibility(
     client, family, gender, event_code, dob_kind, years_ago, expected_present
 ):
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
     dob_kwargs = {}
     if dob_kind == "gregorian":
         dob_kwargs["dob_gregorian"] = _years_ago(years_ago)
@@ -506,8 +491,8 @@ def test_bar_or_bat_mitzvah_toggle_visibility(
 def test_person_create_prefills_father_and_mother_from_query_params(client, family):
     # This is the "+ Add child" placeholder from the family tree - see
     # family_tree.html's refreshPlaceholders().
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
     father = Person.objects.create(family=family, first_name_en="Dad", last_name_en="Test")
     mother = Person.objects.create(family=family, first_name_en="Mom", last_name_en="Test")
 
@@ -520,8 +505,8 @@ def test_person_create_prefills_father_and_mother_from_query_params(client, fami
 def test_person_create_link_as_father_auto_links_the_new_person(client, family):
     # The "+ Add father" placeholder - the new person doesn't own the
     # relationship, so this has to happen as a side effect of the save.
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
     child = Person.objects.create(
         family=family, first_name_en="Kid", last_name_en="Test", first_name_he="ילד"
     )
@@ -554,8 +539,8 @@ def test_person_create_link_as_mother_rejects_a_cycle_created_via_the_new_person
     # (unrelated) "Mother" field with the very person they were just
     # added as the parent of - closing a two-node cycle across the two
     # saves this view makes (the new person, then the anchor).
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
     anchor = Person.objects.create(
         family=family, first_name_en="Anchor", last_name_en="Test", gender=Person.Gender.FEMALE
     )
@@ -592,8 +577,8 @@ def test_person_create_link_as_mother_rejects_a_cycle_created_via_the_new_person
 def test_person_create_link_of_is_scoped_to_your_own_family(client, family):
     other_family = Family.objects.create(name="Other Family")
     other_person = Person.objects.create(family=other_family, first_name_en="Not", last_name_en="Yours")
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
 
     resp = client.post(
         f"/people/new/?link_as=father&link_of={other_person.uuid}",
@@ -611,8 +596,8 @@ def test_person_create_link_of_is_scoped_to_your_own_family(client, family):
 
 
 def test_person_create_redirects_to_next_when_given(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
 
     resp = client.post(
         "/people/new/",
@@ -633,7 +618,7 @@ def test_person_create_redirects_to_next_when_given(client, family):
 def test_person_detail_404s_for_a_person_outside_your_family_and_unrelated(client, two_families):
     family_a, family_b, account_a, _ = two_families
     person_b = Person.objects.create(family=family_b, first_name_en="Other", last_name_en="Family")
-    _login_as(client, account_a, family_a)
+    login_as(client, account_a, family_a)
 
     resp = client.get(f"/people/{person_b.uuid}/")
 
@@ -645,7 +630,7 @@ def test_person_detail_200s_for_an_in_law_through_marriage(client, two_families)
     person_a = Person.objects.create(family=family_a, first_name_en="Mine", last_name_en="Family")
     person_b = Person.objects.create(family=family_b, first_name_en="Married", last_name_en="In")
     Union.objects.create(person_a=person_a, person_b=person_b)
-    _login_as(client, account_a, family_a)
+    login_as(client, account_a, family_a)
 
     resp = client.get(f"/people/{person_b.uuid}/")
 
@@ -653,11 +638,11 @@ def test_person_detail_200s_for_an_in_law_through_marriage(client, two_families)
 
 
 def test_person_detail_404s_for_a_nobody_visibility_person(client, family):
-    member = _member(family, FamilyMembership.Role.MEMBER)
+    member = make_member(family, FamilyMembership.Role.MEMBER)
     person = Person.objects.create(
         family=family, first_name_en="Private", last_name_en="Person", visibility=Person.Visibility.NOBODY
     )
-    _login_as(client, member, family)
+    login_as(client, member, family)
 
     resp = client.get(f"/people/{person.uuid}/")
 
@@ -665,11 +650,11 @@ def test_person_detail_404s_for_a_nobody_visibility_person(client, family):
 
 
 def test_person_detail_200s_for_a_nobody_visibility_person_to_an_editor(client, family):
-    editor = _member(family, FamilyMembership.Role.EDITOR)
+    editor = make_member(family, FamilyMembership.Role.EDITOR)
     person = Person.objects.create(
         family=family, first_name_en="Private", last_name_en="Person", visibility=Person.Visibility.NOBODY
     )
-    _login_as(client, editor, family)
+    login_as(client, editor, family)
 
     resp = client.get(f"/people/{person.uuid}/")
 
@@ -677,11 +662,11 @@ def test_person_detail_200s_for_a_nobody_visibility_person_to_an_editor(client, 
 
 
 def test_family_tree_404s_for_a_nobody_visibility_person(client, family):
-    member = _member(family, FamilyMembership.Role.MEMBER)
+    member = make_member(family, FamilyMembership.Role.MEMBER)
     person = Person.objects.create(
         family=family, first_name_en="Private", last_name_en="Person", visibility=Person.Visibility.NOBODY
     )
-    _login_as(client, member, family)
+    login_as(client, member, family)
 
     resp = client.get(f"/people/{person.uuid}/tree/")
 
@@ -689,7 +674,7 @@ def test_family_tree_404s_for_a_nobody_visibility_person(client, family):
 
 
 def test_family_tree_cuts_a_nobody_visibility_persons_branch_for_a_plain_member(client, family):
-    member = _member(family, FamilyMembership.Role.MEMBER)
+    member = make_member(family, FamilyMembership.Role.MEMBER)
     root = Person.objects.create(family=family, first_name_en="Root", last_name_en="Person")
     private_child = Person.objects.create(
         family=family,
@@ -701,7 +686,7 @@ def test_family_tree_cuts_a_nobody_visibility_persons_branch_for_a_plain_member(
     Person.objects.create(
         family=family, first_name_en="Grandchild", last_name_en="Person", father=private_child
     )
-    _login_as(client, member, family)
+    login_as(client, member, family)
 
     resp = client.get(f"/people/{root.uuid}/tree/")
 
@@ -711,7 +696,7 @@ def test_family_tree_cuts_a_nobody_visibility_persons_branch_for_a_plain_member(
 
 
 def test_family_tree_shows_a_nobody_visibility_persons_branch_to_an_editor(client, family):
-    editor = _member(family, FamilyMembership.Role.EDITOR)
+    editor = make_member(family, FamilyMembership.Role.EDITOR)
     root = Person.objects.create(family=family, first_name_en="Root", last_name_en="Person")
     private_child = Person.objects.create(
         family=family,
@@ -720,7 +705,7 @@ def test_family_tree_shows_a_nobody_visibility_persons_branch_to_an_editor(clien
         father=root,
         visibility=Person.Visibility.NOBODY,
     )
-    _login_as(client, editor, family)
+    login_as(client, editor, family)
 
     resp = client.get(f"/people/{root.uuid}/tree/")
 
@@ -733,12 +718,12 @@ def test_person_detail_hides_a_nobody_visibility_father_from_a_plain_member(clie
     # than the page's own subject (already checked in get_object) - a
     # restricted father must not still leak through as a link straight to
     # their own 404'd page.
-    member = _member(family, FamilyMembership.Role.MEMBER)
+    member = make_member(family, FamilyMembership.Role.MEMBER)
     father = Person.objects.create(
         family=family, first_name_en="Private", last_name_en="Father", visibility=Person.Visibility.NOBODY
     )
     child = Person.objects.create(family=family, first_name_en="Visible", last_name_en="Child", father=father)
-    _login_as(client, member, family)
+    login_as(client, member, family)
 
     resp = client.get(f"/people/{child.uuid}/")
 
@@ -747,12 +732,12 @@ def test_person_detail_hides_a_nobody_visibility_father_from_a_plain_member(clie
 
 
 def test_person_detail_shows_a_nobody_visibility_father_to_an_editor(client, family):
-    editor = _member(family, FamilyMembership.Role.EDITOR)
+    editor = make_member(family, FamilyMembership.Role.EDITOR)
     father = Person.objects.create(
         family=family, first_name_en="Private", last_name_en="Father", visibility=Person.Visibility.NOBODY
     )
     child = Person.objects.create(family=family, first_name_en="Visible", last_name_en="Child", father=father)
-    _login_as(client, editor, family)
+    login_as(client, editor, family)
 
     resp = client.get(f"/people/{child.uuid}/")
 
@@ -760,7 +745,7 @@ def test_person_detail_shows_a_nobody_visibility_father_to_an_editor(client, fam
 
 
 def test_person_detail_hides_a_nobody_visibility_child_from_a_plain_member(client, family):
-    member = _member(family, FamilyMembership.Role.MEMBER)
+    member = make_member(family, FamilyMembership.Role.MEMBER)
     parent = Person.objects.create(family=family, first_name_en="Visible", last_name_en="Parent")
     Person.objects.create(
         family=family,
@@ -769,7 +754,7 @@ def test_person_detail_hides_a_nobody_visibility_child_from_a_plain_member(clien
         father=parent,
         visibility=Person.Visibility.NOBODY,
     )
-    _login_as(client, member, family)
+    login_as(client, member, family)
 
     resp = client.get(f"/people/{parent.uuid}/")
 
@@ -778,7 +763,7 @@ def test_person_detail_hides_a_nobody_visibility_child_from_a_plain_member(clien
 
 
 def test_person_detail_hides_a_nobody_visibility_spouse_from_a_plain_member(client, family):
-    member = _member(family, FamilyMembership.Role.MEMBER)
+    member = make_member(family, FamilyMembership.Role.MEMBER)
     visible = Person.objects.create(family=family, first_name_en="Visible", last_name_en="Person")
     private_spouse = Person.objects.create(
         family=family,
@@ -787,7 +772,7 @@ def test_person_detail_hides_a_nobody_visibility_spouse_from_a_plain_member(clie
         visibility=Person.Visibility.NOBODY,
     )
     Union.objects.create(person_a=visible, person_b=private_spouse)
-    _login_as(client, member, family)
+    login_as(client, member, family)
 
     resp = client.get(f"/people/{visible.uuid}/")
 
@@ -796,8 +781,8 @@ def test_person_detail_hides_a_nobody_visibility_spouse_from_a_plain_member(clie
 
 
 def test_birthday_and_bar_mitzvah_toggles_hide_and_yahrzeit_shows_for_a_deceased_person(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
     deceased = Person.objects.create(
         family=family,
         first_name_en="Late",
@@ -819,8 +804,8 @@ def test_birthday_toggle_still_shows_for_a_deceased_person_with_no_dob_at_all(cl
     # Mirrors the real bug this was caught from - a lineage stub with no
     # birth data recorded at all should still lose Birthday once dead,
     # not just when a dob happens to be on file.
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
     deceased = Person.objects.create(
         family=family,
         first_name_en="Late",
@@ -836,7 +821,7 @@ def test_birthday_toggle_still_shows_for_a_deceased_person_with_no_dob_at_all(cl
 
 
 def test_anniversary_toggle_hides_once_a_spouse_has_died(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
     person_a = Person.objects.create(family=family, first_name_en="A", last_name_en="Test")
     person_b = Person.objects.create(
         family=family,
@@ -845,7 +830,7 @@ def test_anniversary_toggle_hides_once_a_spouse_has_died(client, family):
         dod_gregorian=timezone.localdate() - dt.timedelta(days=1),
     )
     Union.objects.create(person_a=person_a, person_b=person_b)
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     resp = client.get(f"/people/{person_a.uuid}/")
 
@@ -870,7 +855,7 @@ def test_union_rows_use_the_unions_own_sending_family_not_the_viewed_persons(cli
         person_b=person_b,
         marriage_date_gregorian=timezone.localdate() - dt.timedelta(days=30),
     )
-    _login_as(client, account_b, family_b)
+    login_as(client, account_b, family_b)
 
     resp = client.get(f"/people/{person_b.uuid}/")
 
@@ -878,7 +863,7 @@ def test_union_rows_use_the_unions_own_sending_family_not_the_viewed_persons(cli
 
 
 def test_recording_a_death_clears_the_persons_future_anniversary_occurrences(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
     person_a = Person.objects.create(family=family, first_name_en="A", last_name_en="Test")
     person_b = Person.objects.create(family=family, first_name_en="B", last_name_en="Test")
     union = Union.objects.create(
@@ -890,7 +875,7 @@ def test_recording_a_death_clears_the_persons_future_anniversary_occurrences(cli
     )
     compute_occurrences_for_union(union)
     assert Occurrence.objects.filter(union=union, event_type__code=EventType.BuiltinCode.ANNIVERSARY).exists()
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     resp = client.post(
         f"/people/{person_a.uuid}/edit/",
@@ -924,7 +909,7 @@ def test_recording_a_death_clears_the_persons_future_anniversary_occurrences(cli
 def test_wedding_vs_anniversary_toggle_visibility(
     client, family, marriage_days_offset, expected_code, unexpected_code
 ):
-    owner = _member(family, FamilyMembership.Role.OWNER)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
     person_a = Person.objects.create(family=family, first_name_en="A", last_name_en="Test")
     person_b = Person.objects.create(family=family, first_name_en="B", last_name_en="Test")
     Union.objects.create(
@@ -932,7 +917,7 @@ def test_wedding_vs_anniversary_toggle_visibility(
         person_b=person_b,
         marriage_date_gregorian=timezone.localdate() + dt.timedelta(days=marriage_days_offset),
     )
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     resp = client.get(f"/people/{person_a.uuid}/")
 
@@ -955,7 +940,7 @@ def test_engagement_toggle_shows_without_a_marriage_date_regardless_of_engagemen
     # Union.is_upcoming) - true either way here, since a stale engagement
     # date with no recorded marriage date most plausibly still means
     # "not yet married", not "definitely still engaged as of that date".
-    owner = _member(family, FamilyMembership.Role.OWNER)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
     person_a = Person.objects.create(family=family, first_name_en="A", last_name_en="Test")
     person_b = Person.objects.create(family=family, first_name_en="B", last_name_en="Test")
     Union.objects.create(
@@ -963,7 +948,7 @@ def test_engagement_toggle_shows_without_a_marriage_date_regardless_of_engagemen
         person_b=person_b,
         engagement_date_gregorian=timezone.localdate() + dt.timedelta(days=engagement_days_offset),
     )
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     resp = client.get(f"/people/{person_a.uuid}/")
 
@@ -975,7 +960,7 @@ def test_engagement_toggle_hides_once_a_marriage_date_is_recorded(client, family
     # marriage_date is authoritative once it's actually known - a past
     # engagement date shouldn't keep the Engagement toggle showing once
     # there's a real recorded wedding date to say otherwise.
-    owner = _member(family, FamilyMembership.Role.OWNER)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
     person_a = Person.objects.create(family=family, first_name_en="A", last_name_en="Test")
     person_b = Person.objects.create(family=family, first_name_en="B", last_name_en="Test")
     Union.objects.create(
@@ -984,7 +969,7 @@ def test_engagement_toggle_hides_once_a_marriage_date_is_recorded(client, family
         marriage_date_gregorian=timezone.localdate() - dt.timedelta(days=30),
         engagement_date_gregorian=timezone.localdate() - dt.timedelta(days=400),
     )
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     resp = client.get(f"/people/{person_a.uuid}/")
 
@@ -1003,7 +988,7 @@ def test_engagement_anniversary_toggle_shows_regardless_of_marriage_date(
     # Unlike Wedding/Anniversary's own mutual exclusivity, Engagement
     # Anniversary is meant to keep recurring indefinitely alongside the
     # real Anniversary once married, not stop and get replaced by it.
-    owner = _member(family, FamilyMembership.Role.OWNER)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
     person_a = Person.objects.create(family=family, first_name_en="A", last_name_en="Test")
     person_b = Person.objects.create(family=family, first_name_en="B", last_name_en="Test")
     Union.objects.create(
@@ -1012,7 +997,7 @@ def test_engagement_anniversary_toggle_shows_regardless_of_marriage_date(
         marriage_date_gregorian=timezone.localdate() + dt.timedelta(days=marriage_days_offset),
         engagement_date_gregorian=timezone.localdate() - dt.timedelta(days=400),
     )
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     resp = client.get(f"/people/{person_a.uuid}/")
 
@@ -1021,8 +1006,8 @@ def test_engagement_anniversary_toggle_shows_regardless_of_marriage_date(
 
 
 def test_untracked_person_has_no_notify_me_toggles(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
     person = Person.objects.create(
         family=family,
         first_name_en="Test",
@@ -1040,8 +1025,8 @@ def test_deceased_person_has_a_yahrzeit_toggle_but_not_a_birthday_one(client, fa
     # Regression guard for person_event_type_applies (notifications.
     # tasks) - shared with the nightly sweep/per-save recompute so this
     # card's toggles never disagree with what's actually scheduled.
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
     person = Person.objects.create(
         family=family,
         first_name_en="Test",
@@ -1058,8 +1043,8 @@ def test_deceased_person_has_a_yahrzeit_toggle_but_not_a_birthday_one(client, fa
 
 
 def test_untracked_persons_union_has_no_anniversary_toggles(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
     person_a = Person.objects.create(family=family, first_name_en="A", last_name_en="Test")
     person_b = Person.objects.create(
         family=family, first_name_en="B", last_name_en="Test", notifications_enabled=False
@@ -1085,8 +1070,8 @@ def test_untracked_persons_union_has_no_anniversary_toggles(client, family):
     ],
 )
 def test_untracked_person_notify_card_visibility_by_role(client, family, role, message_shown):
-    viewer = _member(family, role)
-    _login_as(client, viewer, family)
+    viewer = make_member(family, role)
+    login_as(client, viewer, family)
     person = Person.objects.create(
         family=family, first_name_en="Test", last_name_en="Person", notifications_enabled=False
     )
@@ -1100,7 +1085,7 @@ def test_person_list_only_shows_your_own_family(client, two_families):
     family_a, family_b, account_a, _ = two_families
     Person.objects.create(family=family_a, first_name_en="Mine", last_name_en="Family")
     Person.objects.create(family=family_b, first_name_en="Other", last_name_en="Family")
-    _login_as(client, account_a, family_a)
+    login_as(client, account_a, family_a)
 
     resp = client.get("/people/")
 
@@ -1110,12 +1095,12 @@ def test_person_list_only_shows_your_own_family(client, two_families):
 
 
 def test_person_list_hides_untracked_people_by_default(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
     Person.objects.create(family=family, first_name_en="Tracked", last_name_en="Person")
     Person.objects.create(
         family=family, first_name_en="Stub", last_name_en="Ancestor", notifications_enabled=False
     )
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     resp = client.get("/people/")
 
@@ -1125,11 +1110,11 @@ def test_person_list_hides_untracked_people_by_default(client, family):
 
 
 def test_person_list_show_untracked_requires_editor_role(client, family):
-    member = _member(family, FamilyMembership.Role.MEMBER)
+    member = make_member(family, FamilyMembership.Role.MEMBER)
     Person.objects.create(
         family=family, first_name_en="Stub", last_name_en="Ancestor", notifications_enabled=False
     )
-    _login_as(client, member, family)
+    login_as(client, member, family)
 
     resp = client.get("/people/?show_untracked=1")
 
@@ -1138,11 +1123,11 @@ def test_person_list_show_untracked_requires_editor_role(client, family):
 
 
 def test_person_list_show_untracked_reveals_them_for_an_editor(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
     Person.objects.create(
         family=family, first_name_en="Stub", last_name_en="Ancestor", notifications_enabled=False
     )
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     resp = client.get("/people/?show_untracked=1")
 
@@ -1150,11 +1135,11 @@ def test_person_list_show_untracked_reveals_them_for_an_editor(client, family):
 
 
 def test_person_list_hides_a_nobody_visibility_person_from_a_plain_member(client, family):
-    member = _member(family, FamilyMembership.Role.MEMBER)
+    member = make_member(family, FamilyMembership.Role.MEMBER)
     Person.objects.create(
         family=family, first_name_en="Private", last_name_en="Person", visibility=Person.Visibility.NOBODY
     )
-    _login_as(client, member, family)
+    login_as(client, member, family)
 
     resp = client.get("/people/")
 
@@ -1162,11 +1147,11 @@ def test_person_list_hides_a_nobody_visibility_person_from_a_plain_member(client
 
 
 def test_person_list_shows_a_nobody_visibility_person_to_an_editor(client, family):
-    editor = _member(family, FamilyMembership.Role.EDITOR)
+    editor = make_member(family, FamilyMembership.Role.EDITOR)
     Person.objects.create(
         family=family, first_name_en="Private", last_name_en="Person", visibility=Person.Visibility.NOBODY
     )
-    _login_as(client, editor, family)
+    login_as(client, editor, family)
 
     resp = client.get("/people/")
 
@@ -1174,7 +1159,7 @@ def test_person_list_shows_a_nobody_visibility_person_to_an_editor(client, famil
 
 
 def test_person_list_shows_an_immediate_family_person_to_their_own_child(client, family):
-    member = _member(family, FamilyMembership.Role.MEMBER)
+    member = make_member(family, FamilyMembership.Role.MEMBER)
     parent = Person.objects.create(
         family=family,
         first_name_en="Private",
@@ -1184,7 +1169,7 @@ def test_person_list_shows_an_immediate_family_person_to_their_own_child(client,
     Person.objects.create(
         family=family, first_name_en="Kid", last_name_en="Person", father=parent, account=member
     )
-    _login_as(client, member, family)
+    login_as(client, member, family)
 
     resp = client.get("/people/")
 
@@ -1195,9 +1180,9 @@ def test_person_list_shows_an_immediate_family_person_to_their_own_child(client,
     ["role"], [[FamilyMembership.Role.OWNER], [FamilyMembership.Role.EDITOR]], ids=["owner", "editor"]
 )
 def test_person_export_allows_owner_and_editor(role, client, family):
-    member = _member(family, role)
+    member = make_member(family, role)
     Person.objects.create(family=family, first_name_en="Tracked", last_name_en="Person")
-    _login_as(client, member, family)
+    login_as(client, member, family)
 
     resp = client.get("/people/export/")
 
@@ -1206,8 +1191,8 @@ def test_person_export_allows_owner_and_editor(role, client, family):
 
 
 def test_person_export_filename_includes_a_generation_timestamp(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
 
     before = int(timezone.now().timestamp())
     resp = client.get("/people/export/")
@@ -1220,7 +1205,7 @@ def test_person_export_filename_includes_a_generation_timestamp(client, family):
 
 
 def test_person_export_orders_rows_oldest_to_youngest(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
     Person.objects.create(
         family=family, first_name_en="Youngest", last_name_en="Person", dob_gregorian=_years_ago(10)
     )
@@ -1228,7 +1213,7 @@ def test_person_export_orders_rows_oldest_to_youngest(client, family):
         family=family, first_name_en="Oldest", last_name_en="Person", dob_gregorian=_years_ago(80)
     )
     Person.objects.create(family=family, first_name_en="NoDob", last_name_en="Person")
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     workbook = _export_workbook(client, "/people/export/")
 
@@ -1237,8 +1222,8 @@ def test_person_export_orders_rows_oldest_to_youngest(client, family):
 
 
 def test_person_export_rejects_a_plain_member(client, family):
-    member = _member(family, FamilyMembership.Role.MEMBER)
-    _login_as(client, member, family)
+    member = make_member(family, FamilyMembership.Role.MEMBER)
+    login_as(client, member, family)
 
     resp = client.get("/people/export/")
 
@@ -1246,12 +1231,12 @@ def test_person_export_rejects_a_plain_member(client, family):
 
 
 def test_person_export_hides_untracked_people_by_default(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
     Person.objects.create(family=family, first_name_en="Tracked", last_name_en="Person")
     Person.objects.create(
         family=family, first_name_en="Stub", last_name_en="Ancestor", notifications_enabled=False
     )
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     workbook = _export_workbook(client, "/people/export/")
 
@@ -1261,11 +1246,11 @@ def test_person_export_hides_untracked_people_by_default(client, family):
 
 
 def test_person_export_show_untracked_reveals_them(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
     Person.objects.create(
         family=family, first_name_en="Stub", last_name_en="Ancestor", notifications_enabled=False
     )
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     workbook = _export_workbook(client, "/people/export/?show_untracked=1")
 
@@ -1274,10 +1259,10 @@ def test_person_export_show_untracked_reveals_them(client, family):
 
 
 def test_person_export_includes_email_and_phone_from_the_linked_account(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
     account = Account.objects.create_user(email="tracked@example.com", phone="+15551234567")
     Person.objects.create(family=family, first_name_en="Tracked", last_name_en="Person", account=account)
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     workbook = _export_workbook(client, "/people/export/")
 
@@ -1287,11 +1272,11 @@ def test_person_export_includes_email_and_phone_from_the_linked_account(client, 
 
 
 def test_person_export_age_is_a_formula_not_a_hardcoded_value(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
     Person.objects.create(
         family=family, first_name_en="Tracked", last_name_en="Person", dob_gregorian=_years_ago(30)
     )
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     workbook = _export_workbook(client, "/people/export/")
 
@@ -1303,12 +1288,12 @@ def test_person_export_age_is_a_formula_not_a_hardcoded_value(client, family):
 
 
 def test_person_export_colors_a_branch_and_leaves_the_tree_root_uncolored(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
     root = Person.objects.create(family=family, first_name_en="Root", last_name_en="Rokach")
     Person.objects.create(family=family, first_name_en="Child", last_name_en="Rokach", father=root)
     family.tree_root = root
     family.save(update_fields=["tree_root"])
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     workbook = _export_workbook(client, "/people/export/")
 
@@ -1318,13 +1303,13 @@ def test_person_export_colors_a_branch_and_leaves_the_tree_root_uncolored(client
 
 
 def test_person_export_has_a_family_number_column(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
     root = Person.objects.create(family=family, first_name_en="Root", last_name_en="Rokach")
     Person.objects.create(family=family, first_name_en="Child", last_name_en="Rokach", father=root)
     Person.objects.create(family=family, first_name_en="Stranger", last_name_en="Rokach")
     family.tree_root = root
     family.save(update_fields=["tree_root"])
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     workbook = _export_workbook(client, "/people/export/")
 
@@ -1338,13 +1323,13 @@ def test_person_export_has_a_family_number_column(client, family):
 
 
 def test_person_kvitel_viewable_by_a_plain_member(client, family):
-    member = _member(family, FamilyMembership.Role.MEMBER)
+    member = make_member(family, FamilyMembership.Role.MEMBER)
     husband = Person.objects.create(
         family=family, first_name_he="בעל", gender=Person.Gender.MALE, account=member
     )
     wife = Person.objects.create(family=family, first_name_he="אישה", gender=Person.Gender.FEMALE)
     Union.objects.create(person_a=husband, person_b=wife, status=Union.Status.MARRIED)
-    _login_as(client, member, family)
+    login_as(client, member, family)
 
     resp = client.get(f"/people/{husband.uuid}/kvitel/")
 
@@ -1354,9 +1339,9 @@ def test_person_kvitel_viewable_by_a_plain_member(client, family):
 
 
 def test_person_kvitel_404s_for_a_nobody_visibility_person(client, family):
-    member = _member(family, FamilyMembership.Role.MEMBER)
+    member = make_member(family, FamilyMembership.Role.MEMBER)
     person = Person.objects.create(family=family, first_name_he="פרטי", visibility=Person.Visibility.NOBODY)
-    _login_as(client, member, family)
+    login_as(client, member, family)
 
     resp = client.get(f"/people/{person.uuid}/kvitel/")
 
@@ -1372,7 +1357,7 @@ def test_person_kvitel_404s_for_an_in_law_in_a_different_family(client, two_fami
     person_a = Person.objects.create(family=family_a, first_name_he="שלי")
     person_b = Person.objects.create(family=family_b, first_name_he="חתן")
     Union.objects.create(person_a=person_a, person_b=person_b)
-    _login_as(client, account_a, family_a)
+    login_as(client, account_a, family_a)
 
     resp = client.get(f"/people/{person_b.uuid}/kvitel/")
 
@@ -1380,7 +1365,7 @@ def test_person_kvitel_404s_for_an_in_law_in_a_different_family(client, two_fami
 
 
 def test_person_kvitel_hides_an_immediate_family_visibility_descendant_from_a_plain_member(client, family):
-    member = _member(family, FamilyMembership.Role.MEMBER)
+    member = make_member(family, FamilyMembership.Role.MEMBER)
     husband = Person.objects.create(family=family, first_name_he="בעל", gender=Person.Gender.MALE)
     wife = Person.objects.create(family=family, first_name_he="אישה", gender=Person.Gender.FEMALE)
     Union.objects.create(person_a=husband, person_b=wife, status=Union.Status.MARRIED)
@@ -1391,7 +1376,7 @@ def test_person_kvitel_hides_an_immediate_family_visibility_descendant_from_a_pl
         mother=wife,
         visibility=Person.Visibility.IMMEDIATE_FAMILY,
     )
-    _login_as(client, member, family)
+    login_as(client, member, family)
 
     resp = client.get(f"/people/{husband.uuid}/kvitel/")
 
@@ -1400,7 +1385,7 @@ def test_person_kvitel_hides_an_immediate_family_visibility_descendant_from_a_pl
 
 
 def test_person_kvitel_shows_an_immediate_family_visibility_descendant_to_an_editor(client, family):
-    editor = _member(family, FamilyMembership.Role.EDITOR)
+    editor = make_member(family, FamilyMembership.Role.EDITOR)
     husband = Person.objects.create(family=family, first_name_he="בעל", gender=Person.Gender.MALE)
     wife = Person.objects.create(family=family, first_name_he="אישה", gender=Person.Gender.FEMALE)
     Union.objects.create(person_a=husband, person_b=wife, status=Union.Status.MARRIED)
@@ -1411,7 +1396,7 @@ def test_person_kvitel_shows_an_immediate_family_visibility_descendant_to_an_edi
         mother=wife,
         visibility=Person.Visibility.IMMEDIATE_FAMILY,
     )
-    _login_as(client, editor, family)
+    login_as(client, editor, family)
 
     resp = client.get(f"/people/{husband.uuid}/kvitel/")
 
@@ -1420,9 +1405,9 @@ def test_person_kvitel_shows_an_immediate_family_visibility_descendant_to_an_edi
 
 
 def test_person_kvitel_shows_an_empty_state_with_no_living_spouse_or_children(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
     person = Person.objects.create(family=family, first_name_he="לבדו")
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     resp = client.get(f"/people/{person.uuid}/kvitel/")
 
@@ -1431,11 +1416,11 @@ def test_person_kvitel_shows_an_empty_state_with_no_living_spouse_or_children(cl
 
 
 def test_person_kvitel_export_viewable_by_a_plain_member(client, family):
-    member = _member(family, FamilyMembership.Role.MEMBER)
+    member = make_member(family, FamilyMembership.Role.MEMBER)
     husband = Person.objects.create(family=family, first_name_he="בעל", gender=Person.Gender.MALE)
     wife = Person.objects.create(family=family, first_name_he="אישה", gender=Person.Gender.FEMALE)
     Union.objects.create(person_a=husband, person_b=wife, status=Union.Status.MARRIED)
-    _login_as(client, member, family)
+    login_as(client, member, family)
 
     workbook = _export_workbook(client, f"/people/{husband.uuid}/kvitel/export/")
 
@@ -1444,12 +1429,12 @@ def test_person_kvitel_export_viewable_by_a_plain_member(client, family):
 
 
 def test_person_kvitel_export_marks_the_last_line_of_a_block_with_a_bottom_border(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
     husband = Person.objects.create(family=family, first_name_he="בעל", gender=Person.Gender.MALE)
     wife = Person.objects.create(family=family, first_name_he="אישה", gender=Person.Gender.FEMALE)
     Union.objects.create(person_a=husband, person_b=wife, status=Union.Status.MARRIED)
     Person.objects.create(family=family, first_name_he="ילד", father=husband, mother=wife)
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     workbook = _export_workbook(client, f"/people/{husband.uuid}/kvitel/export/")
 
@@ -1462,7 +1447,7 @@ def test_person_kvitel_export_404s_for_an_in_law_in_a_different_family(client, t
     person_a = Person.objects.create(family=family_a, first_name_he="שלי")
     person_b = Person.objects.create(family=family_b, first_name_he="חתן")
     Union.objects.create(person_a=person_a, person_b=person_b)
-    _login_as(client, account_a, family_a)
+    login_as(client, account_a, family_a)
 
     resp = client.get(f"/people/{person_b.uuid}/kvitel/export/")
 
@@ -1470,12 +1455,12 @@ def test_person_kvitel_export_404s_for_an_in_law_in_a_different_family(client, t
 
 
 def test_person_detail_shows_the_kvitel_button_only_when_there_is_something_to_show(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
     alone = Person.objects.create(family=family, first_name_he="לבדו")
     husband = Person.objects.create(family=family, first_name_he="בעל", gender=Person.Gender.MALE)
     wife = Person.objects.create(family=family, first_name_he="אישה", gender=Person.Gender.FEMALE)
     Union.objects.create(person_a=husband, person_b=wife, status=Union.Status.MARRIED)
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     resp_alone = client.get(f"/people/{alone.uuid}/")
     resp_married = client.get(f"/people/{husband.uuid}/")
@@ -1487,8 +1472,8 @@ def test_person_detail_shows_the_kvitel_button_only_when_there_is_something_to_s
 
 
 def test_person_list_shows_the_kvitel_button_only_when_tree_root_is_set(client, family):
-    member = _member(family, FamilyMembership.Role.MEMBER)
-    _login_as(client, member, family)
+    member = make_member(family, FamilyMembership.Role.MEMBER)
+    login_as(client, member, family)
 
     resp_without_root = client.get("/people/")
 
@@ -1503,9 +1488,9 @@ def test_person_list_shows_the_kvitel_button_only_when_tree_root_is_set(client, 
 
 
 def test_owner_can_add_a_brand_new_spouse(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
     person_a = Person.objects.create(family=family, first_name_en="Elchanan", last_name_en="Rokach")
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     resp = client.post(
         f"/people/{person_a.uuid}/spouse/new/",
@@ -1525,9 +1510,9 @@ def test_owner_can_add_a_brand_new_spouse(client, family):
 
 
 def test_adding_a_new_spouse_requires_a_hebrew_first_name(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
     person_a = Person.objects.create(family=family, first_name_en="Elchanan", last_name_en="Rokach")
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     resp = client.post(
         f"/people/{person_a.uuid}/spouse/new/",
@@ -1560,8 +1545,8 @@ def test_existing_spouse_choices_exclude_the_same_gender(client, family):
     man = Person.objects.create(
         family=family, first_name_en="Shloime", last_name_en="Rokach", gender=Person.Gender.MALE
     )
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
 
     resp = client.get(f"/people/{person_a.uuid}/spouse/new/")
 
@@ -1571,10 +1556,10 @@ def test_existing_spouse_choices_exclude_the_same_gender(client, family):
 
 
 def test_owner_can_link_an_existing_person_as_spouse(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
     person_a = Person.objects.create(family=family, first_name_en="Elchanan", last_name_en="Rokach")
     person_b = Person.objects.create(family=family, first_name_en="Rivka", last_name_en="Rokach")
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     resp = client.post(
         f"/people/{person_a.uuid}/spouse/new/",
@@ -1586,10 +1571,10 @@ def test_owner_can_link_an_existing_person_as_spouse(client, family):
 
 
 def test_cannot_submit_both_existing_and_new_spouse(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
     person_a = Person.objects.create(family=family, first_name_en="Elchanan", last_name_en="Rokach")
     person_b = Person.objects.create(family=family, first_name_en="Rivka", last_name_en="Rokach")
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     resp = client.post(
         f"/people/{person_a.uuid}/spouse/new/",
@@ -1611,9 +1596,9 @@ def test_add_spouse_page_renders_without_a_divorce_date_field(client, family):
     # the shared template used to gate this field on `{% if form.
     # divorce_date_gregorian %}`, which happened to also be the only
     # thing stopping a missing-field AttributeError on this page.
-    owner = _member(family, FamilyMembership.Role.OWNER)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
     person_a = Person.objects.create(family=family, first_name_en="Elchanan", last_name_en="Rokach")
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     resp = client.get(f"/people/{person_a.uuid}/spouse/new/")
 
@@ -1635,11 +1620,11 @@ def test_add_spouse_page_renders_without_a_divorce_date_field(client, family):
     ],
 )
 def test_edit_marriage_divorce_date_visibility_follows_status(client, family, status, expect_hidden):
-    owner = _member(family, FamilyMembership.Role.OWNER)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
     person_a = Person.objects.create(family=family, first_name_en="Elchanan", last_name_en="Rokach")
     person_b = Person.objects.create(family=family, first_name_en="Rivka", last_name_en="Rokach")
     union = Union.objects.create(person_a=person_a, person_b=person_b, status=status)
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     resp = client.get(f"/unions/{union.uuid}/edit/")
 
@@ -1648,9 +1633,9 @@ def test_edit_marriage_divorce_date_visibility_follows_status(client, family, st
 
 
 def test_plain_member_cannot_add_a_spouse(client, family):
-    member = _member(family, FamilyMembership.Role.MEMBER)
+    member = make_member(family, FamilyMembership.Role.MEMBER)
     person_a = Person.objects.create(family=family, first_name_en="Elchanan", last_name_en="Rokach")
-    _login_as(client, member, family)
+    login_as(client, member, family)
 
     resp = client.get(f"/people/{person_a.uuid}/spouse/new/")
 
@@ -1669,11 +1654,11 @@ def test_plain_member_cannot_add_a_spouse(client, family):
     ],
 )
 def test_delete_union_permission_by_role(client, family, role, expected_status, union_survives):
-    member = _member(family, role)
+    member = make_member(family, role)
     person_a = Person.objects.create(family=family, first_name_en="Elchanan", last_name_en="Rokach")
     person_b = Person.objects.create(family=family, first_name_en="Rivka", last_name_en="Rokach")
     union = Union.objects.create(person_a=person_a, person_b=person_b)
-    _login_as(client, member, family)
+    login_as(client, member, family)
 
     resp = client.post(f"/unions/{union.uuid}/delete/")
 
@@ -1683,11 +1668,11 @@ def test_delete_union_permission_by_role(client, family, role, expected_status, 
 
 def test_in_laws_family_can_also_edit_the_shared_union(client, family):
     other_family = Family.objects.create(name="Other Family")
-    owner_of_other = _member(other_family, FamilyMembership.Role.OWNER)
+    owner_of_other = make_member(other_family, FamilyMembership.Role.OWNER)
     person_a = Person.objects.create(family=family, first_name_en="Elchanan", last_name_en="Rokach")
     person_b = Person.objects.create(family=other_family, first_name_en="Rivka", last_name_en="Bernstein")
     union = Union.objects.create(person_a=person_a, person_b=person_b)
-    _login_as(client, owner_of_other, other_family)
+    login_as(client, owner_of_other, other_family)
 
     resp = client.post(
         f"/unions/{union.uuid}/edit/",
@@ -1704,8 +1689,8 @@ def test_in_laws_family_can_also_edit_the_shared_union(client, family):
 
 
 def test_gregorian_to_hebrew_returns_the_conversion(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
     expected = gregorian_to_hebrew(dt.date(1990, 9, 22))
 
     resp = client.post("/ajax/gregorian-to-hebrew/", {"date": "1990-09-22"})
@@ -1736,8 +1721,8 @@ def test_gregorian_to_hebrew_requires_login(client):
     ],
 )
 def test_gregorian_to_hebrew_rejects_bad_input(client, family, payload):
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
 
     resp = client.post("/ajax/gregorian-to-hebrew/", payload)
 
@@ -1745,8 +1730,8 @@ def test_gregorian_to_hebrew_rejects_bad_input(client, family, payload):
 
 
 def test_gregorian_to_hebrew_rejects_get(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
 
     resp = client.get("/ajax/gregorian-to-hebrew/")
 
@@ -1754,8 +1739,8 @@ def test_gregorian_to_hebrew_rejects_get(client, family):
 
 
 def test_hebrew_to_gregorian_returns_the_conversion(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
     hebrew = gregorian_to_hebrew(dt.date(1990, 9, 22))
 
     resp = client.post(
@@ -1797,8 +1782,8 @@ def test_hebrew_to_gregorian_requires_login(client):
     ],
 )
 def test_hebrew_to_gregorian_rejects_bad_input(client, family, payload):
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
 
     resp = client.post("/ajax/hebrew-to-gregorian/", payload)
 
@@ -1806,8 +1791,8 @@ def test_hebrew_to_gregorian_rejects_bad_input(client, family, payload):
 
 
 def test_hebrew_to_gregorian_rejects_get(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
 
     resp = client.get("/ajax/hebrew-to-gregorian/")
 
@@ -1815,9 +1800,9 @@ def test_hebrew_to_gregorian_rejects_get(client, family):
 
 
 def test_home_redirects_to_self_person_in_the_tree(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
     person = Person.objects.create(family=family, first_name_en="Owner", last_name_en="Test", account=owner)
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     resp = client.get("/")
 
@@ -1828,8 +1813,8 @@ def test_home_redirects_to_self_person_in_the_tree(client, family):
 def test_home_falls_back_to_dashboard_without_a_self_person(client, family):
     # An owner who created the workspace but hasn't added themselves to
     # their own tree yet - a real, expected state, not an error.
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
 
     resp = client.get("/")
 
@@ -1840,8 +1825,8 @@ def test_home_falls_back_to_dashboard_without_a_self_person(client, family):
 def test_dashboard_never_shows_broadcasts(client, family):
     # Broadcasts are deliberately not part of "Upcoming" - see AGENTS.md -
     # an owner/editor manages them from their own /broadcasts/ page.
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
     Broadcast.objects.create(
         family=family, text="Big news", created_by=owner, send_at=timezone.now() + dt.timedelta(days=1)
     )
@@ -1864,8 +1849,8 @@ def _occurrence(person, code, *, occurrence_date, send_date=None):
 
 
 def test_dashboard_groups_same_date_occurrences_under_one_timeline_entry(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
     person = Person.objects.create(family=family, first_name_en="Sari", last_name_en="Rokach")
     # Yahrzeit defaults to direct_family_only (see AGENTS.md) - the owner
     # isn't related to this person at all, so without an explicit
@@ -1892,8 +1877,8 @@ def test_dashboard_does_not_group_occurrences_sharing_only_send_date(client, fam
     # independent Shabbos/Yom Tov shifts can coincidentally land on the
     # same day - grouping on send_date alone would show one of them
     # under the wrong Hebrew date (see DashboardView's own comment).
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
     person = Person.objects.create(family=family, first_name_en="Sari", last_name_en="Rokach")
     # Same reason as the test above - the owner isn't related to this
     # person, so yahrzeit's direct_family_only default would otherwise hide
@@ -1928,8 +1913,8 @@ def test_dashboard_still_shows_an_unsent_occurrence_with_a_past_send_date(client
     # in the past while is_sent is still False - it's real and about to
     # send, so it shouldn't silently vanish from Upcoming (see
     # send_due_notifications' own send_date__lte for the same reasoning).
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
     person = Person.objects.create(family=family, first_name_en="Sari", last_name_en="Rokach")
     past_date = timezone.localdate() - dt.timedelta(days=1)
     _occurrence(person, EventType.BuiltinCode.BIRTHDAY, occurrence_date=past_date)
@@ -1944,8 +1929,8 @@ def test_dashboard_shows_the_occurrence_date_not_the_send_date(client, family):
     # Hebrew occurrence_date - when a notification is shifted early for
     # Shabbos/Yom Tov those disagree, and it read as if the event itself
     # had moved. It should show the Gregorian half of occurrence_date.
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
     person = Person.objects.create(family=family, first_name_en="Sari", last_name_en="Rokach")
     occurrence_date = timezone.localdate() + dt.timedelta(days=3)
     send_date = timezone.localdate()
@@ -1965,8 +1950,8 @@ def test_dashboard_shows_the_occurrence_date_not_the_send_date(client, family):
 
 
 def test_dashboard_orders_grouped_occurrences_by_event_type_name(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
     person = Person.objects.create(family=family, first_name_en="Sari", last_name_en="Rokach")
     same_date = timezone.localdate() + dt.timedelta(days=3)
     # Created in reverse alphabetical order - the view's own explicit
@@ -1988,8 +1973,8 @@ def test_dashboard_orders_groups_by_occurrence_date_not_send_date(client, family
     # "tomorrow", reading as out of chronological order even though each
     # individual date shown (occurrence_date, per the dashboard's own
     # date stamp) is correct on its own.
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
     person_a = Person.objects.create(family=family, first_name_en="Sari", last_name_en="Rokach")
     person_b = Person.objects.create(family=family, first_name_en="Moshe", last_name_en="Rokach")
     union = Union.objects.create(person_a=person_a, person_b=person_b)
@@ -2021,8 +2006,8 @@ def test_dashboard_query_count_does_not_scale_with_candidate_count(client, famil
     # notifications.audience.PreferenceResolver and AGENTS.md's note on
     # this page's query cost. Proven by asserting the same query count for
     # a handful of occurrences and for many more, not just an arbitrary cap.
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
 
     def _add_occurrences(count):
         for i in range(count):
@@ -2049,9 +2034,9 @@ def test_dashboard_query_count_does_not_scale_with_childless_yahrzeit_subjects(c
     # notifications.audience) used to cost its own handful of queries per
     # distinct subject on this page. Same guard shape as above: identical
     # query count for a few childless yahrzeit subjects and many more.
-    owner = _member(family, FamilyMembership.Role.OWNER)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
     Person.objects.create(family=family, account=owner, first_name_en="Viewer", last_name_en="Person")
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     def _add_childless_yahrzeits(count, start):
         for i in range(start, start + count):
@@ -2092,7 +2077,7 @@ def test_person_list_query_count_does_not_scale_with_restricted_visibility_candi
     # Proven the same way as the sibling dashboard/preview query-count
     # guards: same query count for a handful of candidates and for many
     # more, not just an arbitrary cap.
-    member = _member(family, FamilyMembership.Role.MEMBER)
+    member = make_member(family, FamilyMembership.Role.MEMBER)
     Person.objects.create(family=family, account=member, first_name_en="Viewer", last_name_en="Person")
 
     def _add_restricted(count):
@@ -2104,7 +2089,7 @@ def test_person_list_query_count_does_not_scale_with_restricted_visibility_candi
                 visibility=Person.Visibility.IMMEDIATE_FAMILY,
             )
 
-    _login_as(client, member, family)
+    login_as(client, member, family)
 
     _add_restricted(2)
     with CaptureQueriesContext(connection) as few:
@@ -2130,7 +2115,7 @@ def test_person_list_query_count_does_not_scale_with_restricted_visibility_candi
 def test_person_delete_404s_for_a_person_outside_your_family(client, two_families):
     family_a, family_b, account_a, _ = two_families
     outsider = Person.objects.create(family=family_b, first_name_en="Not", last_name_en="Yours")
-    _login_as(client, account_a, family_a)
+    login_as(client, account_a, family_a)
 
     resp = client.post(f"/people/{outsider.uuid}/delete/")
 
@@ -2156,7 +2141,7 @@ def test_union_endpoints_404_for_a_union_entirely_outside_your_family(
     person_a = Person.objects.create(family=family_b, first_name_en="A", last_name_en="Outsider")
     person_b = Person.objects.create(family=family_b, first_name_en="B", last_name_en="Outsider")
     union = Union.objects.create(person_a=person_a, person_b=person_b)
-    _login_as(client, account_a, family_a)
+    login_as(client, account_a, family_a)
 
     resp = getattr(client, method)(f"/unions/{union.uuid}/{url_suffix}")
 
@@ -2165,10 +2150,10 @@ def test_union_endpoints_404_for_a_union_entirely_outside_your_family(
 
 
 def test_help_shows_the_owner_by_name_and_email_when_they_have_a_person_record(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
     Person.objects.create(family=family, first_name_en="Sheya", last_name_en="Bernstein", account=owner)
-    member = _member(family, FamilyMembership.Role.MEMBER)
-    _login_as(client, member, family)
+    member = make_member(family, FamilyMembership.Role.MEMBER)
+    login_as(client, member, family)
 
     resp = client.get("/help/")
 
@@ -2183,7 +2168,7 @@ def test_help_lists_multiple_owners_as_bullet_points(client, family):
     for account, first_name in [(owner_a, "Alpha"), (owner_b, "Bravo")]:
         FamilyMembership.objects.create(account=account, family=family, role=FamilyMembership.Role.OWNER)
         Person.objects.create(family=family, first_name_en=first_name, last_name_en="Owner", account=account)
-    _login_as(client, owner_a, family)
+    login_as(client, owner_a, family)
 
     resp = client.get("/help/")
 
@@ -2200,8 +2185,8 @@ def test_help_lists_multiple_owners_as_bullet_points(client, family):
 
 
 def test_help_falls_back_to_the_owner_account_email_with_no_person_record(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
-    _login_as(client, owner, family)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    login_as(client, owner, family)
 
     resp = client.get("/help/")
 
@@ -2209,27 +2194,27 @@ def test_help_falls_back_to_the_owner_account_email_with_no_person_record(client
 
 
 def test_help_shows_the_preview_section_to_an_editor_but_not_a_plain_member(client, family):
-    editor = _member(family, FamilyMembership.Role.EDITOR)
-    _login_as(client, editor, family)
+    editor = make_member(family, FamilyMembership.Role.EDITOR)
+    login_as(client, editor, family)
     editor_resp = client.get("/help/")
     assert "Previewing a notification" in editor_resp.content.decode()
 
-    member = _member(family, FamilyMembership.Role.MEMBER)
-    _login_as(client, member, family)
+    member = make_member(family, FamilyMembership.Role.MEMBER)
+    login_as(client, member, family)
     member_resp = client.get("/help/")
     assert "Previewing a notification" not in member_resp.content.decode()
 
 
 def test_help_shows_kvitel_to_everyone_but_export_and_tree_root_only_to_owners_and_editors(client, family):
-    editor = _member(family, FamilyMembership.Role.EDITOR)
-    _login_as(client, editor, family)
+    editor = make_member(family, FamilyMembership.Role.EDITOR)
+    login_as(client, editor, family)
     editor_resp = client.get("/help/").content.decode()
     assert "Printing a kvitel" in editor_resp
     assert "Exporting the People list" in editor_resp
     assert "Setting a tree root" in editor_resp
 
-    member = _member(family, FamilyMembership.Role.MEMBER)
-    _login_as(client, member, family)
+    member = make_member(family, FamilyMembership.Role.MEMBER)
+    login_as(client, member, family)
     member_resp = client.get("/help/").content.decode()
     assert "Printing a kvitel" in member_resp
     assert "Exporting the People list" not in member_resp
@@ -2237,9 +2222,9 @@ def test_help_shows_kvitel_to_everyone_but_export_and_tree_root_only_to_owners_a
 
 
 def test_help_tree_link_goes_to_the_viewers_own_tree(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
     person = Person.objects.create(family=family, first_name_en="Me", account=owner)
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     resp = client.get("/help/")
 
@@ -2247,11 +2232,11 @@ def test_help_tree_link_goes_to_the_viewers_own_tree(client, family):
 
 
 def test_help_tree_link_falls_back_to_the_tree_root_with_no_linked_person(client, family):
-    owner = _member(family, FamilyMembership.Role.OWNER)
+    owner = make_member(family, FamilyMembership.Role.OWNER)
     root = Person.objects.create(family=family, first_name_en="Root")
     family.tree_root = root
     family.save(update_fields=["tree_root"])
-    _login_as(client, owner, family)
+    login_as(client, owner, family)
 
     resp = client.get("/help/")
 
@@ -2259,8 +2244,8 @@ def test_help_tree_link_falls_back_to_the_tree_root_with_no_linked_person(client
 
 
 def test_help_tree_mentions_are_unlinked_with_no_linked_person_and_no_tree_root(client, family):
-    member = _member(family, FamilyMembership.Role.MEMBER)
-    _login_as(client, member, family)
+    member = make_member(family, FamilyMembership.Role.MEMBER)
+    login_as(client, member, family)
 
     resp = client.get("/help/")
 

@@ -6,14 +6,10 @@ from django.test.utils import CaptureQueriesContext
 
 from family.kvitel import build_kvitel
 from family.models import Person, Union
+from family.tests.helpers import make_person
 from tenants.models import Family
 
 pytestmark = pytest.mark.django_db
-
-
-def _person(family, **kwargs):
-    kwargs.setdefault("first_name_he", "פלוני")
-    return Person.objects.create(family=family, **kwargs)
 
 
 def _marry(person_a, person_b, **kwargs):
@@ -22,8 +18,8 @@ def _marry(person_a, person_b, **kwargs):
 
 
 def test_build_kvitel_lists_husband_then_wife(family):
-    husband = _person(family, first_name_en="H", first_name_he="בעל", gender=Person.Gender.MALE)
-    wife = _person(family, first_name_en="W", first_name_he="אישה", gender=Person.Gender.FEMALE)
+    husband = make_person(family, first_name_en="H", first_name_he="בעל", gender=Person.Gender.MALE)
+    wife = make_person(family, first_name_en="W", first_name_he="אישה", gender=Person.Gender.FEMALE)
     _marry(husband, wife)
 
     lines = build_kvitel(husband, viewer=None, can_edit=True)
@@ -34,8 +30,8 @@ def test_build_kvitel_lists_husband_then_wife(family):
 
 
 def test_build_kvitel_husband_lists_first_regardless_of_which_spouse_is_the_root(family):
-    husband = _person(family, first_name_he="בעל", gender=Person.Gender.MALE)
-    wife = _person(family, first_name_he="אישה", gender=Person.Gender.FEMALE)
+    husband = make_person(family, first_name_he="בעל", gender=Person.Gender.MALE)
+    wife = make_person(family, first_name_he="אישה", gender=Person.Gender.FEMALE)
     _marry(husband, wife)
 
     lines = build_kvitel(wife, viewer=None, can_edit=True)
@@ -48,8 +44,8 @@ def test_build_kvitel_husband_lists_first_even_with_his_own_gender_unrecorded(fa
     # married to a husband with no gender on file at all - requiring
     # both sides' gender to be explicitly known left her listed first,
     # unprefixed, as if she were the husband.
-    husband = _person(family, first_name_he="בעל")  # gender left blank
-    wife = _person(family, first_name_he="אישה", gender=Person.Gender.FEMALE)
+    husband = make_person(family, first_name_he="בעל")  # gender left blank
+    wife = make_person(family, first_name_he="אישה", gender=Person.Gender.FEMALE)
     _marry(husband, wife)
 
     lines = build_kvitel(wife, viewer=None, can_edit=True)
@@ -60,8 +56,8 @@ def test_build_kvitel_husband_lists_first_even_with_his_own_gender_unrecorded(fa
 
 
 def test_build_kvitel_wife_lists_second_even_with_her_own_gender_unrecorded(family):
-    husband = _person(family, first_name_he="בעל", gender=Person.Gender.MALE)
-    wife = _person(family, first_name_he="אישה")  # gender left blank
+    husband = make_person(family, first_name_he="בעל", gender=Person.Gender.MALE)
+    wife = make_person(family, first_name_he="אישה")  # gender left blank
     _marry(husband, wife)
 
     lines = build_kvitel(wife, viewer=None, can_edit=True)
@@ -71,7 +67,7 @@ def test_build_kvitel_wife_lists_second_even_with_her_own_gender_unrecorded(fami
 
 
 def test_build_kvitel_omits_the_spousal_line_when_there_is_no_spouse(family):
-    root = _person(family, first_name_he="לבד")
+    root = make_person(family, first_name_he="לבד")
 
     lines = build_kvitel(root, viewer=None, can_edit=True)
 
@@ -79,8 +75,8 @@ def test_build_kvitel_omits_the_spousal_line_when_there_is_no_spouse(family):
 
 
 def test_build_kvitel_omits_a_deceased_spouse(family):
-    root = _person(family, first_name_he="בעל", gender=Person.Gender.MALE)
-    deceased_spouse = _person(
+    root = make_person(family, first_name_he="בעל", gender=Person.Gender.MALE)
+    deceased_spouse = make_person(
         family, first_name_he="נפטרת", gender=Person.Gender.FEMALE, dod_gregorian=dt.date(2020, 1, 1)
     )
     _marry(root, deceased_spouse)
@@ -91,12 +87,12 @@ def test_build_kvitel_omits_a_deceased_spouse(family):
 
 
 def test_build_kvitel_lists_children_bare_by_first_name_oldest_to_youngest(family):
-    husband = _person(family, first_name_he="בעל", gender=Person.Gender.MALE)
-    wife = _person(family, first_name_he="אישה", gender=Person.Gender.FEMALE)
+    husband = make_person(family, first_name_he="בעל", gender=Person.Gender.MALE)
+    wife = make_person(family, first_name_he="אישה", gender=Person.Gender.FEMALE)
     _marry(husband, wife)
-    _person(family, first_name_he="צעיר", father=husband, mother=wife, dob_gregorian=dt.date(2010, 1, 1))
-    _person(family, first_name_he="בכור", father=husband, mother=wife, dob_gregorian=dt.date(2000, 1, 1))
-    _person(family, first_name_he="בלי תאריך", father=husband, mother=wife)
+    make_person(family, first_name_he="צעיר", father=husband, mother=wife, dob_gregorian=dt.date(2010, 1, 1))
+    make_person(family, first_name_he="בכור", father=husband, mother=wife, dob_gregorian=dt.date(2000, 1, 1))
+    make_person(family, first_name_he="בלי תאריך", father=husband, mother=wife)
 
     lines = build_kvitel(husband, viewer=None, can_edit=True)
 
@@ -105,10 +101,10 @@ def test_build_kvitel_lists_children_bare_by_first_name_oldest_to_youngest(famil
 
 
 def test_build_kvitel_marks_the_last_line_of_a_block_as_ending_it(family):
-    husband = _person(family, first_name_he="בעל", gender=Person.Gender.MALE)
-    wife = _person(family, first_name_he="אישה", gender=Person.Gender.FEMALE)
+    husband = make_person(family, first_name_he="בעל", gender=Person.Gender.MALE)
+    wife = make_person(family, first_name_he="אישה", gender=Person.Gender.FEMALE)
     _marry(husband, wife)
-    _person(family, first_name_he="ילד", father=husband, mother=wife)
+    make_person(family, first_name_he="ילד", father=husband, mother=wife)
 
     lines = build_kvitel(husband, viewer=None, can_edit=True)
 
@@ -116,11 +112,11 @@ def test_build_kvitel_marks_the_last_line_of_a_block_as_ending_it(family):
 
 
 def test_build_kvitel_recurses_into_a_married_childs_own_block(family):
-    husband = _person(family, first_name_he="בעל", gender=Person.Gender.MALE)
-    wife = _person(family, first_name_he="אישה", gender=Person.Gender.FEMALE)
+    husband = make_person(family, first_name_he="בעל", gender=Person.Gender.MALE)
+    wife = make_person(family, first_name_he="אישה", gender=Person.Gender.FEMALE)
     _marry(husband, wife)
-    son = _person(family, first_name_he="בן", father=husband, mother=wife, gender=Person.Gender.MALE)
-    daughter_in_law = _person(family, first_name_he="כלה", gender=Person.Gender.FEMALE)
+    son = make_person(family, first_name_he="בן", father=husband, mother=wife, gender=Person.Gender.MALE)
+    daughter_in_law = make_person(family, first_name_he="כלה", gender=Person.Gender.FEMALE)
     _marry(son, daughter_in_law)
 
     lines = build_kvitel(husband, viewer=None, can_edit=True)
@@ -135,10 +131,10 @@ def test_build_kvitel_recurses_into_a_married_childs_own_block(family):
 
 
 def test_build_kvitel_does_not_recurse_into_a_childless_unmarried_child(family):
-    husband = _person(family, first_name_he="בעל", gender=Person.Gender.MALE)
-    wife = _person(family, first_name_he="אישה", gender=Person.Gender.FEMALE)
+    husband = make_person(family, first_name_he="בעל", gender=Person.Gender.MALE)
+    wife = make_person(family, first_name_he="אישה", gender=Person.Gender.FEMALE)
     _marry(husband, wife)
-    _person(family, first_name_he="ילד", father=husband, mother=wife)
+    make_person(family, first_name_he="ילד", father=husband, mother=wife)
 
     lines = build_kvitel(husband, viewer=None, can_edit=True)
 
@@ -147,15 +143,17 @@ def test_build_kvitel_does_not_recurse_into_a_childless_unmarried_child(family):
 
 
 def test_build_kvitel_still_recurses_past_a_fully_deceased_couple(family):
-    husband = _person(
+    husband = make_person(
         family, first_name_he="בעל", gender=Person.Gender.MALE, dod_gregorian=dt.date(2020, 1, 1)
     )
-    wife = _person(
+    wife = make_person(
         family, first_name_he="אישה", gender=Person.Gender.FEMALE, dod_gregorian=dt.date(2021, 1, 1)
     )
     _marry(husband, wife)
-    grandson = _person(family, first_name_he="נכד", father=husband, mother=wife, gender=Person.Gender.MALE)
-    grandson_wife = _person(family, first_name_he="כלה", gender=Person.Gender.FEMALE)
+    grandson = make_person(
+        family, first_name_he="נכד", father=husband, mother=wife, gender=Person.Gender.MALE
+    )
+    grandson_wife = make_person(family, first_name_he="כלה", gender=Person.Gender.FEMALE)
     _marry(grandson, grandson_wife)
 
     lines = build_kvitel(husband, viewer=None, can_edit=True)
@@ -167,7 +165,7 @@ def test_build_kvitel_still_recurses_past_a_fully_deceased_couple(family):
 
 
 def test_build_kvitel_falls_back_to_a_bare_first_name_with_no_mother_recorded(family):
-    root = _person(family, first_name_he="בעל", gender=Person.Gender.MALE)
+    root = make_person(family, first_name_he="בעל", gender=Person.Gender.MALE)
 
     lines = build_kvitel(root, viewer=None, can_edit=True)
 
@@ -175,10 +173,10 @@ def test_build_kvitel_falls_back_to_a_bare_first_name_with_no_mother_recorded(fa
 
 
 def test_build_kvitel_uses_the_mothers_name_not_the_fathers(family):
-    father = _person(family, first_name_he="אבא", gender=Person.Gender.MALE)
-    mother = _person(family, first_name_he="אמא", gender=Person.Gender.FEMALE)
-    child = _person(family, first_name_he="ילד", father=father, mother=mother, gender=Person.Gender.MALE)
-    spouse = _person(family, first_name_he="בת זוג", gender=Person.Gender.FEMALE)
+    father = make_person(family, first_name_he="אבא", gender=Person.Gender.MALE)
+    mother = make_person(family, first_name_he="אמא", gender=Person.Gender.FEMALE)
+    child = make_person(family, first_name_he="ילד", father=father, mother=mother, gender=Person.Gender.MALE)
+    spouse = make_person(family, first_name_he="בת זוג", gender=Person.Gender.FEMALE)
     _marry(child, spouse)
 
     lines = build_kvitel(child, viewer=None, can_edit=True)
@@ -187,20 +185,20 @@ def test_build_kvitel_uses_the_mothers_name_not_the_fathers(family):
 
 
 def test_build_kvitel_is_safe_against_a_cross_cousin_marriage_cycle(family):
-    grandparent_a = _person(family, first_name_he="סבא", gender=Person.Gender.MALE)
-    grandparent_b = _person(family, first_name_he="סבתא", gender=Person.Gender.FEMALE)
+    grandparent_a = make_person(family, first_name_he="סבא", gender=Person.Gender.MALE)
+    grandparent_b = make_person(family, first_name_he="סבתא", gender=Person.Gender.FEMALE)
     _marry(grandparent_a, grandparent_b)
-    child_a = _person(
+    child_a = make_person(
         family, first_name_he="בן", father=grandparent_a, mother=grandparent_b, gender=Person.Gender.MALE
     )
-    child_b = _person(
+    child_b = make_person(
         family, first_name_he="בת", father=grandparent_a, mother=grandparent_b, gender=Person.Gender.FEMALE
     )
-    grandchild = _person(
+    grandchild = make_person(
         family, first_name_he="נכד", father=child_a, mother=child_b, gender=Person.Gender.MALE
     )
     _marry(child_a, child_b)
-    _marry(grandchild, _person(family, first_name_he="כלה", gender=Person.Gender.FEMALE))
+    _marry(grandchild, make_person(family, first_name_he="כלה", gender=Person.Gender.FEMALE))
 
     lines = build_kvitel(grandparent_a, viewer=None, can_edit=True)
 
@@ -214,8 +212,8 @@ def test_build_kvitel_is_safe_against_a_cross_cousin_marriage_cycle(family):
 def test_build_kvitel_ignores_a_spouse_tracked_only_in_a_different_family():
     own_family = Family.objects.create(name="Own Family")
     other_family = Family.objects.create(name="Other Family")
-    root = _person(own_family, first_name_he="בעל", gender=Person.Gender.MALE)
-    in_law_spouse = _person(other_family, first_name_he="כלה", gender=Person.Gender.FEMALE)
+    root = make_person(own_family, first_name_he="בעל", gender=Person.Gender.MALE)
+    in_law_spouse = make_person(other_family, first_name_he="כלה", gender=Person.Gender.FEMALE)
     _marry(root, in_law_spouse)
 
     lines = build_kvitel(root, viewer=None, can_edit=True)
@@ -226,11 +224,11 @@ def test_build_kvitel_ignores_a_spouse_tracked_only_in_a_different_family():
 
 
 def test_build_kvitel_query_count_does_not_scale_with_generation_depth(family):
-    root = current = _person(family, first_name_he="שורש", gender=Person.Gender.MALE)
+    root = current = make_person(family, first_name_he="שורש", gender=Person.Gender.MALE)
     for i in range(10):
-        spouse = _person(family, first_name_he=f"זוג {i}", gender=Person.Gender.FEMALE)
+        spouse = make_person(family, first_name_he=f"זוג {i}", gender=Person.Gender.FEMALE)
         _marry(current, spouse)
-        current = _person(
+        current = make_person(
             family, first_name_he=f"דור {i}", father=current, mother=spouse, gender=Person.Gender.MALE
         )
 
