@@ -451,3 +451,14 @@ this approach, what was verified. A PR bundling several commits doesn't
 need each one to carry its own essay. PR titles follow the same convention
 - one whose title doesn't start with a type prefix is a sign it's bundling
 unrelated changes that should probably be split.
+
+## Dependency updates
+
+Renovate (`renovate.json`) opens the PRs, Fridays 12:00 UTC (or on demand
+from its Dependency Dashboard issue). Minor/patch/digest bumps of stable
+(>=1.0) deps auto-merge once the `main` ruleset's required checks pass;
+majors, 0.x, and a new Python minor stay open for a human. That bot merge
+is the one exception to "never merge a PR on your own" above - that rule
+is for agents. Compose files are deliberately not managed, and the
+Dockerfile's base image carries a pinned `@sha256:` digest Renovate keeps
+fresh.
