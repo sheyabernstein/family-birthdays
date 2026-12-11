@@ -6,7 +6,7 @@
     "helpers:pinGitHubActionDigests"
   ],
   "timezone": "UTC",
-  "schedule": ["* 12 * * 5"],
+  "schedule": ["* 12-17 * * 5"],
   "enabledManagers": [
     "dockerfile",
     "github-actions",

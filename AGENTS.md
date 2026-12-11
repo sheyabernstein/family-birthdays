@@ -454,7 +454,7 @@ unrelated changes that should probably be split.
 
 ## Dependency updates
 
-Renovate (`renovate.json`) opens the PRs, Fridays 12:00 UTC (or on demand
+Renovate (`renovate.json`) opens the PRs, Fridays 12:00-17:59 UTC (or on demand
 from its Dependency Dashboard issue). Minor/patch/digest bumps of stable
 (>=1.0) deps auto-merge once the `main` ruleset's required checks pass;
 majors, 0.x, and a new Python minor stay open for a human. That bot merge
