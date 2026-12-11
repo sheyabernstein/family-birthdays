@@ -378,13 +378,10 @@ chosen to mirror ruff/black's linter/formatter split:
   comment for why (these files are plain `<script src>`, no bundler, so
   their entry-point functions aren't visible to ESLint as "used").
   Prettier formats with its defaults.
-- **CSS** (`.stylelintrc.json` + Prettier): `stylelint-config-standard`,
-  with `declaration-block-single-line-max-declarations` disabled - this
-  stylesheet deliberately keeps short one-off overrides on a single line,
-  same "don't fight an intentional style" reasoning as `H021` above.
-  Prettier still expands every rule when it formats regardless (it
-  doesn't read stylelint's config) - the disabled rule only matters for
-  running stylelint standalone.
+- **CSS** (`.stylelintrc.json` + Prettier): `stylelint-config-standard`
+  as-is. Prettier owns formatting (it doesn't read stylelint's config), so
+  a stylelint rule that fights its output is the thing to turn off, not
+  Prettier.
 
 **Pre-commit hooks always auto-fix; CI always only checks - never the
 reverse.** Both run the same installed tool versions (`package.json`/
