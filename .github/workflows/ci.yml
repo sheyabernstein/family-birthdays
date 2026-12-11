@@ -23,6 +23,10 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Two commits, so the renovate-config-validator step below can tell
+          # what this PR/push changed (HEAD^1 is the base a PR merges into).
+          fetch-depth: 2
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -80,9 +84,20 @@ jobs:
 
       # A typo'd renovate.json fails silently on the app's side (a
       # config-error issue instead of any PRs), so catch it before merge.
-      # Renovate 45+ needs Node 24+, hence this job's node-version.
+      # Renovate 45+ needs Node 24+, hence this job's node-version. The npx
+      # install costs ~20s, so it only runs when renovate.json or a
+      # renovate line in ci.yml (RENOVATE_VERSION, this step) changed; if the
+      # diff can't be computed (no HEAD^1) it fails safe and runs anyway.
       - name: renovate-config-validator
-        run: npx --yes --package renovate@${{ env.RENOVATE_VERSION }} renovate-config-validator --strict
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- renovate.json 2>/dev/null; then
+            mentions=$(git diff -U0 HEAD^1 HEAD -- .github/workflows/ci.yml | grep -i renovate || true)
+            if [ -z "$mentions" ]; then
+              echo "renovate.json and RENOVATE_VERSION unchanged, skipping"
+              exit 0
+            fi
+          fi
+          npx --yes --package renovate@${{ env.RENOVATE_VERSION }} renovate-config-validator --strict
 
   test:
     runs-on: ubuntu-latest
