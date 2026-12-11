@@ -34,8 +34,8 @@
   --plum-ink: #4a3350;
   --danger: #a3352b;
   --font-display: "Spectral", georgia, "Times New Roman", serif;
-  --font-body: "Work Sans", -apple-system, blinkmacsystemfont, "Segoe UI",
-    sans-serif;
+  --font-body:
+    "Work Sans", -apple-system, blinkmacsystemfont, "Segoe UI", sans-serif;
   --font-mono: "IBM Plex Mono", "SFMono-Regular", consolas, monospace;
 
   /* Neither Spectral nor IBM Plex Mono ship Hebrew glyphs, so Hebrew text
@@ -1150,7 +1150,7 @@ label {
   font-family: var(--font-mono);
   font-size: 0.8rem;
   white-space: pre-wrap;
-  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .diff-row-removed {

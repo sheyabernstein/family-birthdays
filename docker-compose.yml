@@ -16,7 +16,7 @@ services:
       retries: 10
 
   redis:
-    image: redis:7-alpine
+    image: redis:8-alpine
     container_name: family-birthdays-redis
     restart: unless-stopped
     # --appendonly yes: AOF persistence, so the Celery broker queue and

@@ -161,8 +161,12 @@
                         </div>
                         <form method="post" action="{% url 'notifications:toggle_preference' %}">
                             {% csrf_token %}
-                            {% if override.person %}<input type="hidden" name="person_id" value="{{ override.person.uuid }}">{% endif %}
-                            {% if override.union %}<input type="hidden" name="union_id" value="{{ override.union.uuid }}">{% endif %}
+                            {% if override.person %}
+                                <input type="hidden" name="person_id" value="{{ override.person.uuid }}">
+                            {% endif %}
+                            {% if override.union %}
+                                <input type="hidden" name="union_id" value="{{ override.union.uuid }}">
+                            {% endif %}
                             <input type="hidden"
                                    name="event_type_id"
                                    value="{{ override.event_type.uuid }}">

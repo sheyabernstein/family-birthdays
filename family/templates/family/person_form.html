@@ -146,7 +146,7 @@
                 class="btn"
                 title="{% if object %}Save changes to {{ object.display_name }}{% else %}Add this person to the family{% endif %}">{% if object %}Save changes{% else %}Add to the family{% endif %}</button>
         {% if object %}<a class="btn btn-outline"
-   href="{% url 'family:person_detail' object.uuid %}">Cancel</a>{% endif %}
+                          href="{% url 'family:person_detail' object.uuid %}">Cancel</a>{% endif %}
     </form>
     <link rel="stylesheet"
           href="https://cdn.jsdelivr.net/npm/tom-select@2.3.1/dist/css/tom-select.css">
