@@ -59,6 +59,13 @@
       "automerge": false
     },
     {
+      "description": "CI's node-version stays on 24, which the renovate validator in lint needs; bump it by hand.",
+      "matchManagers": ["github-actions"],
+      "matchDepNames": ["node"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
       "description": "Hold back freshly published packages for a few days.",
       "matchDatasources": ["pypi", "npm"],
       "minimumReleaseAge": "3 days"
