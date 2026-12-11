@@ -14,7 +14,7 @@ env:
   PYTHON_VERSION: 3.15
   # Bumped by renovate.json's custom manager. Pinned (not `latest`) so a new
   # release can't break lint unrelated to a PR; needs Node 24+.
-  RENOVATE_VERSION: 45.30.1
+  RENOVATE_VERSION: 45.30.2
   POETRY_VIRTUALENVS_IN_PROJECT: "true"
 
 jobs:
