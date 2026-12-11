@@ -17,12 +17,10 @@
   ],
   "customManagers": [
     {
-      "description": "The renovate version the lint job's validator is pinned to.",
+      "description": "RENOVATE_VERSION in ci.yml, the version the lint job's validator is pinned to.",
       "customType": "regex",
       "managerFilePatterns": ["/^\\.github/workflows/ci\\.yml$/"],
-      "matchStrings": [
-        "renovate@(?<currentValue>\\S+) renovate-config-validator"
-      ],
+      "matchStrings": ["RENOVATE_VERSION: (?<currentValue>\\S+)"],
       "depNameTemplate": "renovate",
       "datasourceTemplate": "npm"
     }
