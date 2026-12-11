@@ -112,7 +112,7 @@ jobs:
         run: poetry install --with test --no-root
 
       - name: Run tests
-        run: poetry run pytest -vv
+        run: poetry run pytest
 
   build:
     # lint/test run pytest/ruff/etc directly on the runner, never inside
