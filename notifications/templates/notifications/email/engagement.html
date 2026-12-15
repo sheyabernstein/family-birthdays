@@ -9,8 +9,7 @@
     {% if is_late %}
         <p>
             <strong>{{ first_person.display_name }}</strong>{{ first_person|with_hebrew_first_name }} &amp;
-            <strong>{{ second_person.display_name }}</strong>{{ second_person|with_hebrew_first_name }} got engaged on
-            {{ occurrence.occurrence_date|date:"l, F j" }}. Mazal tov!
+            <strong>{{ second_person.display_name }}</strong>{{ second_person|with_hebrew_first_name }} got engaged {{ occurrence.occurrence_date|naturalday_with_date:today }}. Mazal tov!
         </p>
     {% else %}
         <p>

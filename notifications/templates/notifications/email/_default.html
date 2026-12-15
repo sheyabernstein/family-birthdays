@@ -9,18 +9,18 @@
     <p>
         {% if occurrence.person %}
             {% if is_late %}
-                <strong>{{ occurrence.person.display_name }}</strong>{{ occurrence.person|possessive_with_hebrew_first_name }} {{ occurrence.event_type.name }} was {{ occurrence.occurrence_date|weekday_naturalday:today }}.
+                <strong>{{ occurrence.person.display_name }}</strong>{{ occurrence.person|possessive_with_hebrew_first_name }} {{ occurrence.event_type.name }} was {{ occurrence.occurrence_date|naturalday_with_date:today }}.
             {% else %}
-                <strong>{{ occurrence.person.display_name }}</strong>{{ occurrence.person|possessive_with_hebrew_first_name }} {{ occurrence.event_type.name }} is {{ occurrence.occurrence_date|weekday_naturalday:today }}.
+                <strong>{{ occurrence.person.display_name }}</strong>{{ occurrence.person|possessive_with_hebrew_first_name }} {{ occurrence.event_type.name }} is {{ occurrence.occurrence_date|naturalday_with_date:today }}.
             {% endif %}
         {% elif is_late %}
             <strong>{{ first_person.display_name }}</strong>{{ first_person|possessive_with_hebrew_first_name }} &amp;
             <strong>{{ second_person.display_name }}</strong>{{ second_person|possessive_with_hebrew_first_name }} {{ occurrence.event_type.name }} was
-            {{ occurrence.occurrence_date|weekday_naturalday:today }}.
+            {{ occurrence.occurrence_date|naturalday_with_date:today }}.
         {% else %}
             <strong>{{ first_person.display_name }}</strong>{{ first_person|possessive_with_hebrew_first_name }} &amp;
             <strong>{{ second_person.display_name }}</strong>{{ second_person|possessive_with_hebrew_first_name }} {{ occurrence.event_type.name }} is
-            {{ occurrence.occurrence_date|weekday_naturalday:today }}.
+            {{ occurrence.occurrence_date|naturalday_with_date:today }}.
         {% endif %}
     </p>
     {% if occurrence.person %}
