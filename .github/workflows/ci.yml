@@ -6,6 +6,8 @@ on:
     tags: ["*"]
   pull_request:
 
+# Only lint narrows what it runs, via its `changes` step. test and build always
+# run in full.
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
@@ -20,46 +22,97 @@ env:
 jobs:
   lint:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # Each filter also matches ci.yml itself, so editing a step always exercises it.
+      - name: Detect changed files
+        id: changes
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            workflow: &workflow
+              - .github/workflows/ci.yml
+            python:
+              - *workflow
+              - '**/*.py'
+              - pyproject.toml
+              - poetry.lock
+            templates:
+              - *workflow
+              - '**/*.html'
+              - pyproject.toml
+              - poetry.lock
+            js:
+              - *workflow
+              - '**/*.js'
+              - package.json
+              - yarn.lock
+              - .prettierignore
+            css:
+              - *workflow
+              - '**/*.css'
+              - package.json
+              - yarn.lock
+              - .prettierignore
+              - .stylelintrc.json
+            renovate:
+              - *workflow
+              - renovate.json
+
+      # Poetry-installed tools: black/ruff (python) and djlint (templates).
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: steps.changes.outputs.python == 'true' || steps.changes.outputs.templates == 'true'
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          cache: yarn
-
       - uses: abatilo/actions-poetry@3765cf608f2d4a72178a9fc5b918668e542b89b1 # v4.0.0
+        if: steps.changes.outputs.python == 'true' || steps.changes.outputs.templates == 'true'
 
       - name: Ensure ~/.local/bin is on PATH
+        if: steps.changes.outputs.python == 'true' || steps.changes.outputs.templates == 'true'
         run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Cache poetry virtualenv
+        if: steps.changes.outputs.python == 'true' || steps.changes.outputs.templates == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .venv
           key: venv-lint-${{ runner.os }}-${{ env.PYTHON_VERSION }}-${{ hashFiles('poetry.lock') }}
 
       - name: Install dependencies
+        if: steps.changes.outputs.python == 'true' || steps.changes.outputs.templates == 'true'
         run: poetry install --only lint --no-root
 
       - name: black --check
+        if: steps.changes.outputs.python == 'true'
         run: poetry run black --check .
 
       - name: ruff
+        if: steps.changes.outputs.python == 'true'
         run: poetry run ruff check .
 
       - name: djlint --check
+        if: steps.changes.outputs.templates == 'true'
         run: poetry run djlint --check .
 
+      # Node 24 is needed by the renovate validator too, not just yarn's tools.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.changes.outputs.js == 'true' || steps.changes.outputs.css == 'true' || steps.changes.outputs.renovate == 'true'
+        with:
+          node-version: 24
+          cache: yarn
+
       - name: Enable corepack (yarn)
+        if: steps.changes.outputs.js == 'true' || steps.changes.outputs.css == 'true'
         run: corepack enable
 
       - name: Install JS/CSS tooling
+        if: steps.changes.outputs.js == 'true' || steps.changes.outputs.css == 'true'
         run: yarn install --frozen-lockfile
 
       # prettier/eslint/stylelint run against this repo's own yarn-installed
@@ -70,18 +123,22 @@ jobs:
       # report-only, even though the pre-commit hooks for the same tools
       # always auto-fix.
       - name: prettier --check
+        if: steps.changes.outputs.js == 'true' || steps.changes.outputs.css == 'true'
         run: yarn run prettier --check "**/*.{js,css}"
 
       - name: eslint
+        if: steps.changes.outputs.js == 'true'
         run: yarn run eslint .
 
       - name: stylelint
+        if: steps.changes.outputs.css == 'true'
         run: yarn run stylelint "**/*.css"
 
       # A typo'd renovate.json fails silently on the app's side (a
       # config-error issue instead of any PRs), so catch it before merge.
       # Renovate 45+ needs Node 24+, hence this job's node-version.
       - name: renovate-config-validator
+        if: steps.changes.outputs.renovate == 'true'
         run: npx --yes --package renovate@${{ env.RENOVATE_VERSION }} renovate-config-validator --strict
 
   test:
@@ -115,18 +172,8 @@ jobs:
         run: poetry run pytest
 
   build:
-    # lint/test run pytest/ruff/etc directly on the runner, never inside
-    # the actual Docker image - this is what catches a break only visible
-    # at image-build time (a Dockerfile typo, a missing apk package, a
-    # bad COPY path, a base image bump) before it reaches main and blows
-    # up the publish job below instead. push: false and no registry
-    # login - this job only needs the build to succeed, not to ship
-    # anything. Also runs on pushes to main (that's the only place the
-    # default-branch cache gets written: PRs can restore main's cache but
-    # not a tag's or another PR's, and publish below only runs on tags),
-    # which doubles as a check that two individually green PRs still build
-    # together. Shares publish's cache scope (no `scope:` override on
-    # either).
+    # Builds the image without pushing, so a Dockerfile-level break fails here
+    # instead of in publish. Runs on main too, which keeps the build cache warm.
     runs-on: ubuntu-latest
     needs: [lint, test]
     if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
