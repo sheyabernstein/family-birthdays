@@ -10,6 +10,7 @@ from family.templatetags.family_extras import (
     display_name_with_marker,
     hebrew_str,
     icon,
+    naturalday_with_date,
     possessive_with_hebrew_first_name,
     weekday_naturalday,
     with_hebrew_first_name,
@@ -196,3 +197,37 @@ def test_weekday_naturalday_as_of_overrides_the_real_today(real_today, as_of, da
     # for the preview to be meaningful, not just a formality.
     with freeze_time(real_today):
         assert weekday_naturalday(date, dt.date.fromisoformat(as_of)) == expected
+
+
+@pytest.mark.parametrize(
+    ["delta_days", "expected"],
+    [
+        [0, "today, Sep 20"],
+        [1, "tomorrow, Sep 21"],
+        [-1, "yesterday, Sep 19"],
+        [2, "on Tuesday, Sep 22"],
+        [6, "on Shabbos, Sep 26"],
+        [-6, "on Monday, Sep 14"],
+        [7, "on Sun, Sep 27"],
+        [-10, "on Thu, Sep 10"],
+    ],
+    ids=[
+        "today appends the date",
+        "tomorrow appends the date",
+        "yesterday appends the date",
+        "a weekday name appends the date",
+        "shabbos is patched here too",
+        "six days ago appends the date",
+        "beyond a week is a short dated phrase, not naturalday's full date",
+        "far in the past drops the year too",
+    ],
+)
+def test_naturalday_with_date_appends_the_gregorian_date(delta_days, expected):
+    with freeze_time("2026-09-20"):  # a Sunday
+        date = dt.date(2026, 9, 20) + dt.timedelta(days=delta_days)
+        assert naturalday_with_date(date) == expected
+
+
+def test_naturalday_with_date_as_of_overrides_the_real_today():
+    with freeze_time("2026-09-01"):
+        assert naturalday_with_date(dt.date(2026, 9, 25), dt.date(2026, 9, 24)) == "tomorrow, Sep 25"

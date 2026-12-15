@@ -286,7 +286,19 @@ for the project-wide orientation these build on.
     (`notify_days_before`, see the data migration in
     `notifications/migrations/0006_default_notify_days_before.py`)
     ahead of the actual date, so "today" was never accurate for it even
-    in the normal case. **`naturalday` earns its place here for a second, later
+    in the normal case.
+
+  - **Every relative phrase also carries the short Gregorian date**
+    ("tomorrow, Dec 16", "on Friday, Dec 18", "on Sat, Dec 5") via
+    `family_extras.naturalday_with_date`, which wraps
+    `weekday_naturalday` - used by every occurrence SMS/email sentence
+    and `_occurrence_subject`, wedding/engagement included (they used to
+    each format their own `date:"D, M j"`). Beyond a week it names the
+    date instead of naturalday's "Dec. 5, 2026" (no year). The newborn
+    announcement deliberately keeps plain `weekday_naturalday`, and an
+    on-time engagement's sentence ("are engaged!") has no date to
+    carry. The email footer's full Hebrew + Gregorian stamp is
+    unchanged. **`naturalday` earns its place here for a second, later
     bug, not just the first one**: `shifted_for_shabbat_or_yomtov`
     (`occurrence_date` moved *earlier* than the real anchor, on purpose)
     is deliberately not `is_late` - `is_late` only fires when

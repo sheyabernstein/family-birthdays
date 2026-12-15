@@ -112,6 +112,27 @@ def weekday_naturalday(date: dt.date, as_of: dt.date | None = None) -> str:
 
 
 @register.filter
+def naturalday_with_date(date: dt.date, as_of: dt.date | None = None) -> str:
+    """weekday_naturalday's phrase plus the Gregorian date, e.g. "tomorrow, Dec 16".
+
+    For the notification copy, where the relative phrase alone ("is
+    tomorrow") leaves the reader to work out the actual day. Beyond
+    weekday_naturalday's week-wide window this names the date itself
+    ("on Sat, Dec 5") instead of its full "Dec. 5, 2026" fallback - the
+    year only adds noise to a message about a date this close. The
+    newborn announcement deliberately keeps plain weekday_naturalday.
+
+    Args:
+        date: The date being described.
+        as_of: The date to treat as "today", same as weekday_naturalday.
+    """
+    today = as_of or timezone.localdate()
+    if abs((date - today).days) > 6:
+        return f"on {dateformat.format(date, 'D, M j')}"
+    return f"{weekday_naturalday(date, today)}, {dateformat.format(date, 'M j')}"
+
+
+@register.filter
 def with_hebrew_first_name(person: Person | None) -> SafeString:
     """Trailing " (HebrewFirstName)" parenthetical, or empty if there isn't one.
 

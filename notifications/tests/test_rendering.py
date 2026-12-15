@@ -4,7 +4,6 @@ from unittest.mock import MagicMock
 import css_inline
 import pytest
 from django.conf import settings
-from django.contrib.humanize.templatetags.humanize import naturalday
 from django.core import mail
 from django.template.defaultfilters import date as date_filter
 from django.utils import timezone
@@ -465,7 +464,7 @@ def test_person_occurrence_email_wording_by_lateness(family, code, today_phrase,
     ["code", "on_time_phrase", "late_phrase"],
     [
         [EventType.BuiltinCode.ANNIVERSARY, "anniversary is today", "anniversary was"],
-        [EventType.BuiltinCode.WEDDING, "is coming up", "took place on"],
+        [EventType.BuiltinCode.WEDDING, "wedding is today", "took place on"],
         [EventType.BuiltinCode.ENGAGEMENT, "are engaged", "got engaged on"],
         [
             EventType.BuiltinCode.ENGAGEMENT_ANNIVERSARY,
@@ -661,18 +660,20 @@ def test_occurrence_names_the_weekday_when_shifted_multiple_days_early(family):
     assert "is today" not in html
 
 
-def test_occurrence_falls_back_to_a_formatted_date_beyond_a_week_late(family):
+def test_occurrence_falls_back_to_a_short_dated_phrase_beyond_a_week_late(family):
     # Only a genuinely late catch-up send (a worker outage, not a
     # Shabbos/Yom Tov shift - those are capped at MAX_SHIFT_DAYS) can
     # produce a gap this large. A bare weekday name would be ambiguous
-    # about which week, so this should still fall back to a full date.
+    # about which week, so this names the date itself - without the year
+    # naturalday's own formatting would add.
     occurrence = _occurrence_for(family, EventType.BuiltinCode.BIRTHDAY, days_ago=9)
-    expected = naturalday(occurrence.occurrence_date)
+    expected = f"on {date_filter(occurrence.occurrence_date, 'D, M j')}"
 
     subject, _body, html = _render_occurrence_message(occurrence, channel=ChannelEnum.EMAIL)
 
     assert f"birthday was {expected}" in html
     assert f"was {expected}" in subject
+    assert str(occurrence.occurrence_date.year) not in html.split("birthday was")[1].split("</p>")[0]
 
 
 def test_date_stamp_shows_the_occurrence_date_not_the_send_date(family):
@@ -1178,3 +1179,90 @@ def test_send_sms_does_not_count_a_rate_limit_hit_as_a_failed_send(monkeypatch):
 
     after = metrics.notifications_sms_sent_total.labels(status="failed", event_type="broadcast")._value.get()
     assert after == before
+
+
+# --- Gregorian date alongside the relative phrase ---
+
+
+def _short_date(date):
+    return date_filter(date, "M j")
+
+
+@pytest.mark.parametrize(
+    ["code", "union"],
+    [
+        [EventType.BuiltinCode.BIRTHDAY, False],
+        [EventType.BuiltinCode.YAHRZEIT, False],
+        [EventType.BuiltinCode.BAR_MITZVAH, False],
+        [EventType.BuiltinCode.BAT_MITZVAH, False],
+        [EventType.BuiltinCode.ANNIVERSARY, True],
+        [EventType.BuiltinCode.ENGAGEMENT_ANNIVERSARY, True],
+    ],
+    ids=["birthday", "yahrzeit", "bar mitzvah", "bat mitzvah", "anniversary", "engagement anniversary"],
+)
+@pytest.mark.parametrize(
+    ["kwargs", "phrase"],
+    [[{"days_ahead": 1}, "tomorrow"], [{"days_ago": 1}, "yesterday"], [{}, "today"]],
+    ids=["shifted early", "late", "on time"],
+)
+def test_occurrence_says_the_gregorian_date_next_to_the_relative_phrase(family, code, union, kwargs, phrase):
+    make = _union_occurrence_for if union else _occurrence_for
+    occurrence = make(family, code, **kwargs)
+    expected = f"{phrase}, {_short_date(occurrence.occurrence_date)}"
+
+    subject, _body, html = _render_occurrence_message(occurrence, channel=ChannelEnum.EMAIL)
+    _subject, sms_body, _html = _render_occurrence_message(occurrence, channel=ChannelEnum.SMS)
+
+    assert expected in html
+    assert expected in subject
+    assert expected in sms_body
+
+
+def test_wedding_says_the_relative_phrase_and_date_in_email_and_sms_but_not_the_subject(family):
+    occurrence = _union_occurrence_for(family, EventType.BuiltinCode.WEDDING, days_ahead=1)
+    expected = f"wedding is tomorrow, {_short_date(occurrence.occurrence_date)}"
+
+    subject, _body, html = _render_occurrence_message(occurrence, channel=ChannelEnum.EMAIL)
+    _subject, sms_body, _html = _render_occurrence_message(occurrence, channel=ChannelEnum.SMS)
+
+    assert expected in html
+    assert expected in sms_body
+    assert "coming up" in subject
+    assert "coming up" not in html
+
+
+@pytest.mark.parametrize(
+    ["code", "verb"],
+    [
+        [EventType.BuiltinCode.WEDDING, "wedding took place yesterday"],
+        [EventType.BuiltinCode.ENGAGEMENT, "got engaged yesterday"],
+    ],
+    ids=["wedding", "engagement"],
+)
+def test_late_wedding_and_engagement_use_the_same_phrase_as_everything_else(family, code, verb):
+    occurrence = _union_occurrence_for(family, code, days_ago=1)
+    expected = f"{verb}, {_short_date(occurrence.occurrence_date)}"
+
+    _subject, body, html = _render_occurrence_message(occurrence, channel=ChannelEnum.EMAIL)
+    _subject, sms_body, _html = _render_occurrence_message(occurrence, channel=ChannelEnum.SMS)
+
+    assert " ".join(body.split()).count(expected.split(",")[0]) == 1
+    assert expected in " ".join(html.split())
+    assert expected in sms_body
+
+
+def test_on_time_engagement_stays_dateless_in_the_sentence(family):
+    occurrence = _union_occurrence_for(family, EventType.BuiltinCode.ENGAGEMENT)
+
+    _subject, sms_body, _html = _render_occurrence_message(occurrence, channel=ChannelEnum.SMS)
+
+    assert "are engaged!" in sms_body
+    assert _short_date(occurrence.occurrence_date) not in sms_body
+
+
+def test_newborn_birthday_wording_does_not_gain_a_date(family):
+    occurrence = _newborn_occurrence_for(family, gender=Person.Gender.MALE, days_ago=1)
+
+    _subject, sms_body, _html = _render_occurrence_message(occurrence, channel=ChannelEnum.SMS)
+
+    assert _short_date(occurrence.occurrence_date) not in sms_body
