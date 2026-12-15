@@ -1284,7 +1284,28 @@ def test_person_export_age_is_a_formula_not_a_hardcoded_value(client, family):
     # the age keeps reading correctly whenever the file is later opened,
     # not frozen at whatever it was on export day.
     row = next(row for row in workbook.active.iter_rows(min_row=2) if row[0].value == "Tracked")
-    assert row[5].value == '=IF(D2="","",DATEDIF(D2,TODAY(),"Y"))'
+    assert row[5].value.startswith('=IF(D2="","",DATEDIF(D2,TODAY(),"Y")')
+    assert "TODAY()" in row[5].value
+
+
+def test_person_export_age_reads_years_then_months_dropping_a_zero_month_part(client, family):
+    owner = make_member(family, FamilyMembership.Role.OWNER)
+    Person.objects.create(
+        family=family, first_name_en="Tracked", last_name_en="Person", dob_gregorian=_years_ago(30)
+    )
+    login_as(client, owner, family)
+
+    workbook = _export_workbook(client, "/people/export/")
+
+    # "25y 6m", or just "25y" on an exact birthday month - the months
+    # part is a DATEDIF "YM" (whole months past the last birthday), left
+    # off entirely when it's 0 rather than printing "25y 0m". Still one
+    # formula, so it keeps reading correctly as the file ages.
+    row = next(row for row in workbook.active.iter_rows(min_row=2) if row[0].value == "Tracked")
+    assert row[5].value == (
+        '=IF(D2="","",DATEDIF(D2,TODAY(),"Y")&"y"'
+        '&IF(DATEDIF(D2,TODAY(),"YM")=0,""," "&DATEDIF(D2,TODAY(),"YM")&"m"))'
+    )
 
 
 def test_person_export_colors_a_branch_and_leaves_the_tree_root_uncolored(client, family):

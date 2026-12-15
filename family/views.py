@@ -457,7 +457,15 @@ class PersonExportView(FamilyEditorRequiredMixin, View):
             # the age keeps reading correctly after the file sits around
             # a while.
             row = sheet.max_row
-            sheet.cell(row=row, column=6, value=f'=IF(D{row}="","",DATEDIF(D{row},TODAY(),"Y"))')
+            # "25y 6m", or "25y" when the months part is 0.
+            sheet.cell(
+                row=row,
+                column=6,
+                value=(
+                    f'=IF(D{row}="","",DATEDIF(D{row},TODAY(),"Y")&"y"'
+                    f'&IF(DATEDIF(D{row},TODAY(),"YM")=0,""," "&DATEDIF(D{row},TODAY(),"YM")&"m"))'
+                ),
+            )
             branch_index = branches.get(person.id)
             if branch_index is not None:
                 fill = PatternFill(
