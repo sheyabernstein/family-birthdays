@@ -6,6 +6,13 @@ on:
     tags: ["*"]
   pull_request:
 
+# Each job's `changes` step (dorny/paths-filter) decides which of its steps
+# are worth running for a PR. Jobs themselves always run, even when every
+# step is skipped, so the required `lint`/`test`/`build` checks always
+# report - a job skipped outright could never be told apart from one that
+# never ran. Anything that isn't a pull_request (a push to main, a tag)
+# runs everything: there's no PR diff to narrow by, and publish must never
+# ship on a partial check.
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
@@ -20,46 +27,100 @@ env:
 jobs:
   lint:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # Every filter also matches a change to this workflow itself, so editing
+      # a step here always exercises it. poetry/node are the install gates for
+      # the tools below, not tools themselves.
+      - name: Detect changed files
+        id: changes
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            workflow: &workflow
+              - .github/workflows/ci.yml
+            python:
+              - *workflow
+              - '**/*.py'
+              - pyproject.toml
+              - poetry.lock
+            templates:
+              - *workflow
+              - '**/*.html'
+              - pyproject.toml
+              - poetry.lock
+            js:
+              - *workflow
+              - '**/*.js'
+              - package.json
+              - yarn.lock
+              - .prettierignore
+            css:
+              - *workflow
+              - '**/*.css'
+              - package.json
+              - yarn.lock
+              - .prettierignore
+              - .stylelintrc.json
+            renovate:
+              - *workflow
+              - renovate.json
+
+      # Poetry-installed tools: black/ruff (python) and djlint (templates).
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: github.event_name != 'pull_request' || steps.changes.outputs.python == 'true' || steps.changes.outputs.templates == 'true'
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          cache: yarn
-
       - uses: abatilo/actions-poetry@3765cf608f2d4a72178a9fc5b918668e542b89b1 # v4.0.0
+        if: github.event_name != 'pull_request' || steps.changes.outputs.python == 'true' || steps.changes.outputs.templates == 'true'
 
       - name: Ensure ~/.local/bin is on PATH
+        if: github.event_name != 'pull_request' || steps.changes.outputs.python == 'true' || steps.changes.outputs.templates == 'true'
         run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Cache poetry virtualenv
+        if: github.event_name != 'pull_request' || steps.changes.outputs.python == 'true' || steps.changes.outputs.templates == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .venv
           key: venv-lint-${{ runner.os }}-${{ env.PYTHON_VERSION }}-${{ hashFiles('poetry.lock') }}
 
       - name: Install dependencies
+        if: github.event_name != 'pull_request' || steps.changes.outputs.python == 'true' || steps.changes.outputs.templates == 'true'
         run: poetry install --only lint --no-root
 
       - name: black --check
+        if: github.event_name != 'pull_request' || steps.changes.outputs.python == 'true'
         run: poetry run black --check .
 
       - name: ruff
+        if: github.event_name != 'pull_request' || steps.changes.outputs.python == 'true'
         run: poetry run ruff check .
 
       - name: djlint --check
+        if: github.event_name != 'pull_request' || steps.changes.outputs.templates == 'true'
         run: poetry run djlint --check .
 
+      # Node 24 is needed by the renovate validator too, not just yarn's tools.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: github.event_name != 'pull_request' || steps.changes.outputs.js == 'true' || steps.changes.outputs.css == 'true' || steps.changes.outputs.renovate == 'true'
+        with:
+          node-version: 24
+          cache: yarn
+
       - name: Enable corepack (yarn)
+        if: github.event_name != 'pull_request' || steps.changes.outputs.js == 'true' || steps.changes.outputs.css == 'true'
         run: corepack enable
 
       - name: Install JS/CSS tooling
+        if: github.event_name != 'pull_request' || steps.changes.outputs.js == 'true' || steps.changes.outputs.css == 'true'
         run: yarn install --frozen-lockfile
 
       # prettier/eslint/stylelint run against this repo's own yarn-installed
@@ -70,22 +131,29 @@ jobs:
       # report-only, even though the pre-commit hooks for the same tools
       # always auto-fix.
       - name: prettier --check
+        if: github.event_name != 'pull_request' || steps.changes.outputs.js == 'true' || steps.changes.outputs.css == 'true'
         run: yarn run prettier --check "**/*.{js,css}"
 
       - name: eslint
+        if: github.event_name != 'pull_request' || steps.changes.outputs.js == 'true'
         run: yarn run eslint .
 
       - name: stylelint
+        if: github.event_name != 'pull_request' || steps.changes.outputs.css == 'true'
         run: yarn run stylelint "**/*.css"
 
       # A typo'd renovate.json fails silently on the app's side (a
       # config-error issue instead of any PRs), so catch it before merge.
       # Renovate 45+ needs Node 24+, hence this job's node-version.
       - name: renovate-config-validator
+        if: github.event_name != 'pull_request' || steps.changes.outputs.renovate == 'true'
         run: npx --yes --package renovate@${{ env.RENOVATE_VERSION }} renovate-config-validator --strict
 
   test:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
 
     env:
       DEBUG: "True"
@@ -93,25 +161,56 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Inverted on purpose: `every` means a file must match all of these, so
+      # `code` is true for any changed file *not* on the ignore list. A new
+      # kind of file runs the tests by default; only files that provably can't
+      # affect them (docs, JS/CSS and their lint config, renovate) are skipped.
+      - name: Detect changed files
+        id: changes
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          predicate-quantifier: every
+          filters: |
+            code:
+              - '**'
+              - '!**/*.md'
+              - '!**/*.js'
+              - '!**/*.css'
+              - '!LICENSE'
+              - '!renovate.json'
+              - '!.pre-commit-config.yaml'
+              - '!.prettierignore'
+              - '!.stylelintrc.json'
+              - '!package.json'
+              - '!yarn.lock'
+
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: github.event_name != 'pull_request' || steps.changes.outputs.code == 'true'
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
       - uses: abatilo/actions-poetry@3765cf608f2d4a72178a9fc5b918668e542b89b1 # v4.0.0
+        if: github.event_name != 'pull_request' || steps.changes.outputs.code == 'true'
 
       - name: Ensure ~/.local/bin is on PATH
+        if: github.event_name != 'pull_request' || steps.changes.outputs.code == 'true'
         run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Cache poetry virtualenv
+        if: github.event_name != 'pull_request' || steps.changes.outputs.code == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .venv
           key: venv-test-${{ runner.os }}-${{ env.PYTHON_VERSION }}-${{ hashFiles('poetry.lock') }}
 
       - name: Install dependencies
+        if: github.event_name != 'pull_request' || steps.changes.outputs.code == 'true'
         run: poetry install --with test --no-root
 
       - name: Run tests
+        if: github.event_name != 'pull_request' || steps.changes.outputs.code == 'true'
         run: poetry run pytest
 
   build:
@@ -130,15 +229,41 @@ jobs:
     runs-on: ubuntu-latest
     needs: [lint, test]
     if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      pull-requests: read
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # The image is `COPY . .` plus a collectstatic, so JS/CSS count here
+      # (unlike in test); only docs and lint/tooling config can't reach it.
+      - name: Detect changed files
+        id: changes
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          predicate-quantifier: every
+          filters: |
+            image:
+              - '**'
+              - '!**/*.md'
+              - '!LICENSE'
+              - '!renovate.json'
+              - '!.pre-commit-config.yaml'
+              - '!.prettierignore'
+              - '!.stylelintrc.json'
+              - '!eslint.config.js'
+              - '!package.json'
+              - '!yarn.lock'
+
       - name: Set up Docker Buildx
+        if: github.event_name != 'pull_request' || steps.changes.outputs.image == 'true'
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Build Docker image
+        if: github.event_name != 'pull_request' || steps.changes.outputs.image == 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
