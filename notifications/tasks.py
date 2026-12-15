@@ -20,7 +20,7 @@ from family.hebrew import (
     resolve_send_date,
 )
 from family.models import Person, Union
-from family.templatetags.family_extras import weekday_naturalday
+from family.templatetags.family_extras import naturalday_with_date
 from notifications.audience import resolve_audience, resolve_broadcast_audience, viewer_family_ids_for_union
 from notifications.enums import ChannelEnum, NotificationEventTypeLabel
 from notifications.helpers import html_to_plain_text, truncate_for_sms
@@ -711,7 +711,7 @@ def _occurrence_template_context(
     # not when it's early for Shabbos/Yom Tov (occurrence_date > today,
     # already called out separately via shifted_for_shabbat_or_yomtov) -
     # templates use this to pick "was"/"is" tense, then say *when* via
-    # the occurrence_date|weekday_naturalday filter rather than
+    # the occurrence_date|naturalday_with_date filter rather than
     # hardcoding "Today is ..." - a real bug once shipped to production:
     # a birthday whose real Hebrew date fell on Yom Tov got shifted a
     # day earlier by resolve_send_date, so it was neither late nor
@@ -772,7 +772,7 @@ def _occurrence_subject(
 
     Mirrors the body templates' own on-time/late/coming-up/newborn
     wording (see _occurrence_template_context's is_late/is_newborn, and
-    its weekday_naturalday use) so the subject line never disagrees with
+    its naturalday_with_date use) so the subject line never disagrees with
     the body it's paired with - a subject claiming "today" over a body
     that says "was on <date>" (a late catch-up send) or "coming up"
     (Wedding, sent notify_days_before ahead of the day itself) would be a
@@ -796,10 +796,10 @@ def _occurrence_subject(
         label = f"new baby {noun}" if noun else "new baby"
         return label if occurrence.person.is_unnamed else f"{name} - {label}"
     if is_late:
-        return f"{name} - {event_name} was {weekday_naturalday(occurrence.occurrence_date, today)}"
+        return f"{name} - {event_name} was {naturalday_with_date(occurrence.occurrence_date, today)}"
     if occurrence.event_type.code == EventType.BuiltinCode.WEDDING:
         return f"{name} - {event_name} coming up"
-    return f"{name} - {event_name} is {weekday_naturalday(occurrence.occurrence_date, today)}"
+    return f"{name} - {event_name} is {naturalday_with_date(occurrence.occurrence_date, today)}"
 
 
 def _render_occurrence_message(
